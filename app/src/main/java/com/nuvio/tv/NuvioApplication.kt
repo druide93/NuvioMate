@@ -62,6 +62,7 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
     @Inject lateinit var homeAssistantBridge: com.nuvio.tv.core.homeassistant.HaMqttBridge
     @Inject lateinit var homeAssistantAmbiance: com.nuvio.tv.core.homeassistant.AmbianceEngine
     @Inject lateinit var scoutWallpaperMaker: com.nuvio.tv.launcher.atv.ScoutWallpaperMaker
+    @Inject lateinit var scoutLauncherRow: com.nuvio.tv.launcher.atv.ScoutLauncherRow
     @Inject lateinit var onDemandAdultGuard: com.nuvio.tv.livetv.ondemand.OnDemandAdultGuard
     @Inject lateinit var plexArtworkSigner: PlexArtworkSigner
     @Inject lateinit var siloArtworkRefresher: SiloArtworkRefresher
@@ -128,6 +129,7 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
         onDemandAdultGuard.start()
         // Scout suggestions as ATV Launcher wallpapers, made only once its plugin has been used.
         scoutWallpaperMaker.start()
+        scoutLauncherRow.start()
         // Load locale synchronously so it's available before Activity.attachBaseContext.
         // SharedPreferences reads are fast (cached in memory after first access).
         val tag = getSharedPreferences("app_locale", Context.MODE_PRIVATE)
