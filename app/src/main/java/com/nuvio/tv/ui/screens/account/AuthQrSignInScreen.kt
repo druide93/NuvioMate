@@ -19,6 +19,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -671,13 +673,15 @@ private fun displayVerificationUri(value: String): String = value
     .removePrefix("http://")
     .trimEnd('/')
 
+// A wrapping row: in a Row the sentence took the whole width and squeezed the link down to a
+// letter per line (« Conditions d'utilisation » in French).
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AuthTermsAcknowledgement() {
     val context = LocalContext.current
-    Row(
+    FlowRow(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically
+        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)
     ) {
         Text(
             text = stringResource(R.string.auth_qr_terms_prefix),
@@ -687,7 +691,6 @@ private fun AuthTermsAcknowledgement() {
                 lineHeight = 18.sp
             )
         )
-        Spacer(modifier = Modifier.width(4.dp))
         Text(
             text = stringResource(R.string.auth_qr_terms_link),
             modifier = Modifier

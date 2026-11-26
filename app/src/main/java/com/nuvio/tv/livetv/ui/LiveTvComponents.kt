@@ -119,7 +119,9 @@ private val TEXT_OVER_PICTURE = androidx.compose.ui.graphics.Shadow(
 
 /**
  * @param marquee scrolls single-line text that doesn't fit, like TiviMate does for the
- * focused program. Only turn it on for the focused item.
+ * focused program. Only turn it on for the focused item. It goes by once, then stays on the
+ * start: one that looped (the guide's header title, the focused show) redrew the screen without
+ * end while nothing else moved (~46 % of the TV's render thread, measured).
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -142,7 +144,7 @@ internal fun LiveText(
         text = LiveTvTexts.tr(text),
         modifier = if (marquee && maxLines == 1) {
             modifier.basicMarquee(
-                iterations = Int.MAX_VALUE,
+                iterations = 1,
                 initialDelayMillis = 1_200,
                 repeatDelayMillis = 1_500
             )
@@ -161,7 +163,7 @@ internal fun LiveText(
 /**
  * A description that fits [maxLines] lines, or, when it's longer than that, scrolls up slowly
  * so the whole thing can be read: it waits on the first lines, scrolls at a slow reading pace,
- * waits on the last lines, then starts again from the top.
+ * waits on the last lines, then starts again from the top; twice, then it stays on the top.
  */
 @Composable
 internal fun ScrollingDescription(
@@ -182,7 +184,9 @@ internal fun ScrollingDescription(
         // About one line every 2.5 seconds (a slow reading pace), whatever the text size. It sits
         // on the first lines for a while first, and on the last lines for a while at the end.
         val pxPerSecond = with(density) { lineHeight.toPx() } / 2.5f
-        while (true) {
+        // Twice through, then back on the first lines: a loop without end kept the screen
+        // redrawing while nothing else moved (like the title marquee, see LiveText).
+        repeat(2) {
             scroll.scrollTo(0)
             kotlinx.coroutines.delay(6_000)
             scroll.animateScrollTo(
@@ -191,6 +195,7 @@ internal fun ScrollingDescription(
             )
             kotlinx.coroutines.delay(6_000)
         }
+        scroll.scrollTo(0)
     }
     Box(modifier.heightIn(max = boxHeight).clipToBounds()) {
         Text(
