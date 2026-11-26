@@ -1631,6 +1631,8 @@ class LiveTvRepository @Inject constructor(
     private val archivePermits = kotlinx.coroutines.sync.Semaphore(3)
     @Volatile private var archivePausedUntil = 0L
     @Volatile private var apiFillReported = false
+    /** Said once in the report: a catch-up list not added to a guide channel another playlist uses. */
+    @Volatile private var sharedGuideReported = false
 
     /**
      * Past listings for Xtream catch-up channels, the way TiviMate gets them: many providers'
@@ -1713,10 +1715,16 @@ class LiveTvRepository @Inject constructor(
         // list goes back its whole catch-up, whatever the setting).
         val keptFrom = now - settings.epgPastHours.coerceAtLeast(1) * HOUR
         if (guideInDb) {
+            // Covered back to "Past guide kept", or to as far back as the provider keeps this
+            // channel's replays when that's less: a channel with a shorter archive never reached
+            // the setting and was asked again every 20 hours (343 channels, 154 s of an update
+            // on the TV, for nothing new).
+            val archiveFrom = ch.catchup?.days?.takeIf { it > 0 }?.let { now - it * 24 * HOUR } ?: keptFrom
+            val needFrom = maxOf(keptFrom, archiveFrom)
             val covered = withContext(Dispatchers.IO) {
                 val first = runCatching { guideDb.channelFirstStart(ch.key) }.getOrNull()
                 val asked = runCatching { guideDb.archiveAskedAt(ch.key) }.getOrDefault(0L)
-                (first != null && first <= keptFrom + 3 * HOUR) || now - asked < 20 * HOUR
+                (first != null && first <= needFrom + 3 * HOUR) || now - asked < 20 * HOUR
             }
             if (covered) return null
         }
@@ -1752,6 +1760,24 @@ class LiveTvRepository @Inject constructor(
         // nothing: the days before the guide file starts, holes in it, and what comes after its
         // end. It used to replace the guide's whole past, so a good guide got the provider's
         // holes back as soon as you looked at yesterday, on every channel sharing that guide.
+        // One guide per provider: the provider's list only goes into a guide channel that no
+        // other playlist's channel points at. One shared with another playlist (an outside guide
+        // used by both, say) stays as its file has it: filled from here, the other playlist's
+        // channels would show this provider's shows, with its times and gaps.
+        if (guideInDb) {
+            val sharers = withContext(Dispatchers.IO) { runCatching { guideDb.channelsOnSameGuide(ch.key) }.getOrDefault(emptyList()) }
+            if (sharers.size > 1) {
+                val sourceOf = _channels.value.let { all -> sharers.toHashSet().let { want -> all.filter { it.key in want }.associate { it.key to it.sourceId } } }
+                val other = sharers.firstOrNull { k -> k != ch.key && sourceOf[k] != null && sourceOf[k] != ch.sourceId }
+                if (other != null) {
+                    if (!sharedGuideReported) {
+                        sharedGuideReported = true
+                        LIVE_REPORT.add("Guide: ${ch.name}'s catch-up list from its provider not added: its guide channel is shared with another playlist's channels (one guide per provider)")
+                    }
+                    return 0
+                }
+            }
+        }
         return archiveStore.withLock {
             val inMemory = _programs.value[ch.key].orEmpty()
             val existing = if (guideInDb) withContext(Dispatchers.IO) {

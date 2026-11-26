@@ -846,11 +846,19 @@ class EpgDatabase @Inject constructor(@ApplicationContext context: Context) :
             tidiedAway += rows.size - clean.size
             db.delete("listings", "gid = ?", arrayOf(gid.toString()))
             val m = LongArray(3)
+            // Written back [SOURCE_INSERT_ROWS] rows per statement, like the read's own rows (one
+            // row per statement was 3.6 s of OTT's update, its 883 channels listed more than once).
+            var first = 0
+            while (first < clean.size) {
+                val count = minOf(SOURCE_INSERT_ROWS, clean.size - first)
+                val stmt = statement(count)
+                stmt.clearBindings()
+                for (i in 0 until count) bindListingValues(stmt, i * LISTING_COLUMNS, gid, clean[first + i], 0L)
+                stmt.executeInsert()
+                stmt.clearBindings()
+                first += count
+            }
             clean.forEach { p ->
-                val one = statement(1)
-                one.clearBindings()
-                bindListingValues(one, 0, gid, p, 0L)
-                one.executeInsert()
                 m[0]++
                 if (p.stopMs > m[1]) m[1] = p.stopMs
                 if (placeholderTest?.invoke(p.title) == true) m[2]++
@@ -1250,6 +1258,14 @@ class EpgDatabase @Inject constructor(@ApplicationContext context: Context) :
     /** The guide channel a playlist channel points at, or null when it has none. */
     fun guideChannelOf(ch: String): Long? =
         readableDatabase.rawQuery("SELECT gid FROM chan WHERE ch = ?", arrayOf(ch)).use { c -> if (c.moveToFirst()) c.getLong(0) else null }
+
+    /** Every playlist channel pointing at the same guide channel as [ch] ([ch] included). */
+    fun channelsOnSameGuide(ch: String): List<String> =
+        readableDatabase.rawQuery("SELECT c2.ch FROM chan c1 JOIN chan c2 ON c2.gid = c1.gid WHERE c1.ch = ?", arrayOf(ch)).use { c ->
+            val out = ArrayList<String>()
+            while (c.moveToNext()) out += c.getString(0)
+            out
+        }
 
     /** When a channel's first stored listing starts (in the channel's own times), or null when it has none. */
     fun channelFirstStart(ch: String): Long? =
