@@ -2246,6 +2246,19 @@
         <item>"starts this long before each episode."</item>
         <item>"keeps going this long after each episode, for shows that often run over."</item>
         <item>"Episodes already set change too. Default follows Settings › Live TV › Recordings."</item>
+        <item>"Multiview"</item>
+        <item>"Pages"</item>
+        <item>"{0} minutes"</item>
+        <item>"Canada"</item>
+        <item>"Replay on {0} (your choice for this channel)"</item>
+        <item>"Cinema"</item>
+        <item>"Night"</item>
+        <item>"Normal light"</item>
+        <item>"Lights back to normal"</item>
+        <item>"{0} ambiance"</item>
+        <item>"Home Assistant lights, until playback stops"</item>
+        <item>"Ambiance"</item>
+        <item>"Sport"</item>
     </string-array>
     <string-array name="livetv_texts" tools:ignore="MissingTranslation">
         <item>" · Hold OK: 1 other stream"</item>
@@ -4492,5 +4505,18 @@
         <item>"starts this long before each episode."</item>
         <item>"keeps going this long after each episode, for shows that often run over."</item>
         <item>"Episodes already set change too. Default follows Settings › Live TV › Recordings."</item>
+        <item>"Multiview"</item>
+        <item>"Pages"</item>
+        <item>"{0} minutes"</item>
+        <item>"Canada"</item>
+        <item>"Replay on {0} (your choice for this channel)"</item>
+        <item>"Cinema"</item>
+        <item>"Night"</item>
+        <item>"Normal light"</item>
+        <item>"Lights back to normal"</item>
+        <item>"{0} ambiance"</item>
+        <item>"Home Assistant lights, until playback stops"</item>
+        <item>"Ambiance"</item>
+        <item>"Sport"</item>
     </string-array>
 </resources>

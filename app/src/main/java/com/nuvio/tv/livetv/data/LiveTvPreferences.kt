@@ -256,6 +256,7 @@ class LiveTvPreferences @Inject constructor(
         // This device only (not synced): what replays learned about each provider (see setCatchupLinkForm).
         val catchupLinkForms = stringPreferencesKey("catchup_link_forms")
         val catchupResendingHosts = stringPreferencesKey("catchup_resending_hosts")
+        val catchupTwinChoices = stringPreferencesKey("catchup_twin_choices")
         val channelCaptions = stringPreferencesKey("channel_captions")
         val vodHiddenCategories = stringSetPreferencesKey("vod_hidden_categories")
         val vodGroupOrder = stringPreferencesKey("vod_group_order")
@@ -1326,6 +1327,23 @@ class LiveTvPreferences @Inject constructor(
                 .filterValues { (it.toLongOrNull() ?: 0L) >= atMs - keepMs }.toMutableMap()
             m[host] = atMs.toString()
             p[Keys.catchupResendingHosts] = encodeStringMap(m)
+        }
+    }
+
+    /**
+     * Per channel (key), the choice made on its replays: another copy of it from the same
+     * provider (its key; that channel's replays play there from then on: HD for an FHD one that
+     * comes in too slowly), or "" (the offer of a lighter copy turned down: not offered again on
+     * that channel). This device only.
+     */
+    suspend fun catchupTwinChoices(): Map<String, String> = decodeStringMap(store.data.first()[Keys.catchupTwinChoices])
+
+    /** [choice] for [channelKey]'s replays (see [catchupTwinChoices]); null forgets it. */
+    suspend fun setCatchupTwinChoice(channelKey: String, choice: String?) {
+        store.edit { p ->
+            val m = decodeStringMap(p[Keys.catchupTwinChoices]).toMutableMap()
+            if (choice == null) m.remove(channelKey) else m[channelKey] = choice
+            p[Keys.catchupTwinChoices] = encodeStringMap(m)
         }
     }
 

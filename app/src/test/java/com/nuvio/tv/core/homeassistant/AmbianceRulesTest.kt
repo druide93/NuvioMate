@@ -170,4 +170,23 @@ class AmbianceRulesTest {
         assertTrue(caps("""{"brightness":10}""").brightness)
         assertEquals(LightColor.entries.filter { it.isWhite }, LightColor.available(caps("""{"supported_color_modes":["color_temp"]}""")))
     }
+
+    @Test
+    fun `Sport and Nuit are made from the Cinema lights, each with its own actions`() {
+        // The TV's set-up: a lamp that dims, and a switch-only light (nothing on pause in Cinéma).
+        val plug = LightSetup("light.prise", "Prise", LightAction(LightActionType.OFF), LightAction(LightActionType.NOTHING), LightAction(LightActionType.RESTORE))
+        val withBoth = cinema.copy(lights = listOf(lamp, plug))
+        val sport = Ambiance.blank(Ambiance.SPORT, withBoth)
+        assertEquals(Ambiance.SPORT, sport.id)
+        assertFalse("not on by itself", sport.enabled)
+        assertEquals(setOf(NowPlayingActivity.LIVE.haValue), sport.kinds)
+        assertEquals(listOf("light.lampe_salon", "light.prise"), sport.lights.map { it.entityId })
+        assertTrue(sport.lights.all { it.start.type == LightActionType.ON && it.pause.type == LightActionType.NOTHING && it.end.type == LightActionType.RESTORE })
+        val night = Ambiance.blank(Ambiance.NIGHT, withBoth)
+        assertEquals(AmbianceTimeMode.NIGHT, night.timeMode)
+        // The lamp dims (40 % on pause in Cinéma): a glow; the plug: off.
+        assertEquals(LightAction(LightActionType.ON, 10, LightColor.VERY_WARM.key), night.lights[0].start)
+        assertEquals(LightAction(LightActionType.OFF), night.lights[1].start)
+        assertTrue(night.lights.all { it.pause.type == LightActionType.NOTHING })
+    }
 }

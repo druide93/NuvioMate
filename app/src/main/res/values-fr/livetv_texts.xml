@@ -2246,5 +2246,18 @@
         <item>"commence ce temps-là avant chaque épisode."</item>
         <item>"continue ce temps-là après chaque épisode, pour les émissions qui débordent souvent."</item>
         <item>"Les épisodes déjà programmés changent aussi. Par défaut : le réglage de Paramètres › TV en direct › Enregistrements."</item>
+        <item>"Multiview"</item>
+        <item>"Pages"</item>
+        <item>"{0} minutes"</item>
+        <item>"Canada"</item>
+        <item>"Replay sur {0} (votre choix pour cette chaîne)"</item>
+        <item>"Cinéma"</item>
+        <item>"Nuit"</item>
+        <item>"Lumière normale"</item>
+        <item>"Lumières comme avant"</item>
+        <item>"Ambiance {0}"</item>
+        <item>"Lumières Home Assistant, jusqu’à la fin de la lecture"</item>
+        <item>"Ambiance"</item>
+        <item>"Sport"</item>
     </string-array>
 </resources>

@@ -49,8 +49,8 @@ import java.util.Locale
 internal sealed interface HaPage {
     data object Main : HaPage
     data object Lights : HaPage
-    data object Ambiance : HaPage
-    data class Light(val entityId: String) : HaPage
+    data class Ambiance(val id: String) : HaPage
+    data class Light(val ambianceId: String, val entityId: String) : HaPage
 }
 
 /** A page of the Home Assistant settings: header, then a scrolling card that takes the first focus. */
@@ -172,10 +172,12 @@ private enum class AmbianceDialog { DAYS, TIME_MODE, START, END }
 @Composable
 internal fun HaAmbiancePage(
     viewModel: HomeAssistantSettingsViewModel,
+    id: String,
     onOpenLights: () -> Unit,
     onOpenLight: (String) -> Unit
 ) {
-    val ambiance by viewModel.ambiance.collectAsStateWithLifecycle()
+    val all by viewModel.ambiances.collectAsStateWithLifecycle()
+    val ambiance = all.firstOrNull { it.id == id } ?: return
     val status by viewModel.ambianceStatus.collectAsStateWithLifecycle()
     var dialog by remember { mutableStateOf<AmbianceDialog?>(null) }
     val kinds = listOf(
@@ -189,15 +191,15 @@ internal fun HaAmbiancePage(
     val timeModeText = timeModeText(ambiance.timeMode)
 
     HaPageScaffold(
-        title = stringResource(R.string.ha_amb_title),
+        title = ambianceTitle(id),
         subtitle = stringResource(R.string.ha_amb_subtitle)
     ) { firstFocus ->
         item(key = "enabled") {
             SettingsToggleRow(
-                title = stringResource(R.string.ha_amb_enable_title),
+                title = ambianceTitle(id),
                 subtitle = stringResource(R.string.ha_amb_enable_subtitle),
                 checked = ambiance.enabled,
-                onToggle = { viewModel.setAmbianceEnabled(!ambiance.enabled) },
+                onToggle = { viewModel.setAmbianceEnabled(id, !ambiance.enabled) },
                 modifier = Modifier.padding(top = NuvioTheme.spacing.xxs).focusRequester(firstFocus)
             )
         }
@@ -218,7 +220,7 @@ internal fun HaAmbiancePage(
                     title = label,
                     subtitle = null,
                     checked = kind.haValue in ambiance.kinds,
-                    onToggle = { viewModel.toggleKind(kind.haValue) }
+                    onToggle = { viewModel.toggleKind(id, kind.haValue) }
                 )
             }
         }
@@ -287,14 +289,14 @@ internal fun HaAmbiancePage(
                 SettingsActionRow(
                     title = stringResource(R.string.ha_amb_try_start),
                     subtitle = null,
-                    onClick = { viewModel.preview(AmbianceMoment.START) }
+                    onClick = { viewModel.preview(id, AmbianceMoment.START) }
                 )
             }
             item(key = "try_pause") {
                 SettingsActionRow(
                     title = stringResource(R.string.ha_amb_try_pause),
                     subtitle = null,
-                    onClick = { viewModel.preview(AmbianceMoment.PAUSE) }
+                    onClick = { viewModel.preview(id, AmbianceMoment.PAUSE) }
                 )
             }
         }
@@ -307,7 +309,7 @@ internal fun HaAmbiancePage(
             options = (1..7).map { it to DayOfWeek.of(it).getDisplayName(TextStyle.FULL, Locale.getDefault()).replaceFirstChar { c -> c.titlecase() } },
             isSelected = { it in ambiance.days },
             multi = true,
-            onPick = { viewModel.toggleDay(it) },
+            onPick = { viewModel.toggleDay(id, it) },
             onDismiss = { dialog = null }
         )
         AmbianceDialog.TIME_MODE -> HaChipsDialog(
@@ -318,7 +320,7 @@ internal fun HaAmbiancePage(
                 AmbianceTimeMode.RANGE to stringResource(R.string.ha_time_range)
             ),
             isSelected = { it == ambiance.timeMode },
-            onPick = { viewModel.setTimeMode(it) },
+            onPick = { viewModel.setTimeMode(id, it) },
             onDismiss = { dialog = null }
         )
         AmbianceDialog.START, AmbianceDialog.END -> {
@@ -328,13 +330,23 @@ internal fun HaAmbiancePage(
                 title = stringResource(if (isStart) R.string.ha_amb_start_title else R.string.ha_amb_end_title),
                 options = (0 until 48).map { it * 30 to minuteText(it * 30) },
                 isSelected = { it == current },
-                onPick = { if (isStart) viewModel.setStartMinute(it) else viewModel.setEndMinute(it) },
+                onPick = { if (isStart) viewModel.setStartMinute(id, it) else viewModel.setEndMinute(id, it) },
                 onDismiss = { dialog = null },
                 width = 900
             )
         }
     }
 }
+
+/** "Ambiance Cinéma", "Ambiance Sport", "Ambiance Nuit". */
+@Composable
+internal fun ambianceTitle(id: String): String = stringResource(
+    when (id) {
+        com.nuvio.tv.core.homeassistant.Ambiance.SPORT -> R.string.ha_amb_title_sport
+        com.nuvio.tv.core.homeassistant.Ambiance.NIGHT -> R.string.ha_amb_title_night
+        else -> R.string.ha_amb_title
+    }
+)
 
 @Composable
 private fun ambianceStatusText(status: AmbianceStatus): String = when (status) {
@@ -425,8 +437,9 @@ private sealed interface LightDialog {
 }
 
 @Composable
-internal fun HaLightPage(viewModel: HomeAssistantSettingsViewModel, entityId: String) {
-    val ambiance by viewModel.ambiance.collectAsStateWithLifecycle()
+internal fun HaLightPage(viewModel: HomeAssistantSettingsViewModel, ambianceId: String, entityId: String) {
+    val all by viewModel.ambiances.collectAsStateWithLifecycle()
+    val ambiance = all.firstOrNull { it.id == ambianceId } ?: return
     val lightsState by viewModel.lights.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { viewModel.loadLights() }
     val setup = ambiance.lights.firstOrNull { it.entityId == entityId } ?: return
@@ -437,7 +450,7 @@ internal fun HaLightPage(viewModel: HomeAssistantSettingsViewModel, entityId: St
     val colors = LightColor.available(caps)
 
     HaPageScaffold(
-        title = setup.name,
+        title = setup.name + " · " + ambianceTitle(ambianceId),
         subtitle = stringResource(R.string.ha_light_page_subtitle)
     ) { firstFocus ->
         AmbianceMoment.entries.forEachIndexed { index, moment ->
@@ -477,7 +490,7 @@ internal fun HaLightPage(viewModel: HomeAssistantSettingsViewModel, entityId: St
 
     val open = dialog ?: return
     val action = setup.action(open.moment)
-    val update: (LightAction) -> Unit = { viewModel.setLightAction(entityId, open.moment, it) }
+    val update: (LightAction) -> Unit = { viewModel.setLightAction(ambianceId, entityId, open.moment, it) }
     when (open) {
         is LightDialog.Action -> {
             val types = when (open.moment) {

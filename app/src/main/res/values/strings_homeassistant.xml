@@ -44,6 +44,8 @@
     <string name="ha_lights_section_desc">NuvioMate dims or switches off your lights when a film starts, and puts them back afterwards. Uses the same Home Assistant user; Mosquitto isn\'t needed for this part.</string>
     <string name="ha_amb_title">Cinema ambiance</string>
     <string name="ha_amb_row_subtitle">When it applies, and what each light does</string>
+    <string name="ha_amb_title_sport">Sport ambiance</string>
+    <string name="ha_amb_title_night">Night ambiance</string>
     <string name="ha_amb_on">On</string>
     <string name="ha_amb_off">Off</string>
     <string name="ha_lights_title">Lights</string>

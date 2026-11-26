@@ -27,7 +27,7 @@ private val Context.ambianceDataStore: DataStore<Preferences> by preferencesData
 @Serializable
 data class StoredSnapshot(val takenAtMs: Long, val lights: List<LightSnapshot>)
 
-/** Ambiance settings (a list, ready for more than "Cinéma") and the pending "as before" snapshot. */
+/** Ambiance settings (Cinéma, Sport, Nuit) and the pending "as before" snapshot. */
 @Singleton
 class AmbianceStore @Inject constructor(
     @param:ApplicationContext private val context: Context
@@ -37,18 +37,36 @@ class AmbianceStore @Inject constructor(
     private val snapshotKey = stringPreferencesKey("snapshot")
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
-    /** Only emits when the ambiance itself changes, not when the snapshot stored next to it does. */
-    val cinema: Flow<Ambiance> = dataStore.data
-        .map { prefs -> decode(prefs[ambiancesKey]).firstOrNull { it.id == Ambiance.CINEMA } ?: Ambiance() }
+    /**
+     * Cinéma, Sport and Nuit, in that order ([Ambiance.IDS]); one not saved yet is made from the
+     * Cinéma one's lights ([Ambiance.blank]). Only emits when they change, not when the snapshot
+     * stored next to them does.
+     */
+    val ambiances: Flow<List<Ambiance>> = dataStore.data
+        .map { prefs -> complete(decode(prefs[ambiancesKey])) }
         .distinctUntilChanged()
 
-    suspend fun updateCinema(change: (Ambiance) -> Ambiance) {
+    val cinema: Flow<Ambiance> = ambiances.map { all -> all.first { it.id == Ambiance.CINEMA } }.distinctUntilChanged()
+
+    suspend fun update(id: String, change: (Ambiance) -> Ambiance) {
         dataStore.edit { prefs ->
-            val all = decode(prefs[ambiancesKey])
-            val current = all.firstOrNull { it.id == Ambiance.CINEMA } ?: Ambiance()
-            val updated = change(current)
-            prefs[ambiancesKey] = json.encodeToString(listOf(updated) + all.filter { it.id != Ambiance.CINEMA })
+            val all = complete(decode(prefs[ambiancesKey]))
+            prefs[ambiancesKey] = json.encodeToString(all.map { if (it.id == id) change(it) else it })
         }
+    }
+
+    /** The same change to every ambiance (a light added or taken off: the lights are shared). */
+    suspend fun updateAll(change: (Ambiance) -> Ambiance) {
+        dataStore.edit { prefs ->
+            prefs[ambiancesKey] = json.encodeToString(complete(decode(prefs[ambiancesKey])).map(change))
+        }
+    }
+
+    suspend fun updateCinema(change: (Ambiance) -> Ambiance) = update(Ambiance.CINEMA, change)
+
+    private fun complete(saved: List<Ambiance>): List<Ambiance> {
+        val cinema = saved.firstOrNull { it.id == Ambiance.CINEMA } ?: Ambiance()
+        return Ambiance.IDS.map { id -> if (id == Ambiance.CINEMA) cinema else saved.firstOrNull { it.id == id } ?: Ambiance.blank(id, cinema) }
     }
 
     suspend fun snapshot(): StoredSnapshot? = dataStore.data.first()[snapshotKey]

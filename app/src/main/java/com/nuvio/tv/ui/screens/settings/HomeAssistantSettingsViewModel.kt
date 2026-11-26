@@ -99,6 +99,8 @@ class HomeAssistantSettingsViewModel @Inject constructor(
     // ---- Lights (phase 4) ----
 
     val ambiance: StateFlow<Ambiance> = ambianceStore.cinema.stateIn(viewModelScope, SharingStarted.Eagerly, Ambiance())
+    /** Cinéma, Sport and Nuit (see [Ambiance.IDS]). */
+    val ambiances: StateFlow<List<Ambiance>> = ambianceStore.ambiances.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val ambianceStatus: StateFlow<AmbianceStatus> = engine.status
 
     private val _lights = MutableStateFlow<HaLightsState>(HaLightsState.Loading)
@@ -157,12 +159,19 @@ class HomeAssistantSettingsViewModel @Inject constructor(
         lightsLoaded = false
     }
 
-    fun toggleLight(light: HaLight) = updateAmbiance { a ->
-        if (a.lights.any { it.entityId == light.entityId }) a.copy(lights = a.lights.filter { it.entityId != light.entityId })
-        else a.copy(lights = a.lights + LightSetup.defaults(light))
+    /** The lights are the same for every ambiance: added (with each one's own actions) or taken off in all. */
+    fun toggleLight(light: HaLight) {
+        val chosen = ambiance.value.lights.any { it.entityId == light.entityId }
+        viewModelScope.launch {
+            ambianceStore.updateAll { a ->
+                if (chosen) a.copy(lights = a.lights.filter { it.entityId != light.entityId })
+                else if (a.lights.any { it.entityId == light.entityId }) a
+                else a.copy(lights = a.lights + LightSetup.defaults(light, a.id))
+            }
+        }
     }
 
-    fun setLightAction(entityId: String, moment: AmbianceMoment, action: LightAction) = updateAmbiance { a ->
+    fun setLightAction(id: String, entityId: String, moment: AmbianceMoment, action: LightAction) = updateAmbiance(id) { a ->
         a.copy(lights = a.lights.map { l ->
             if (l.entityId != entityId) l else when (moment) {
                 AmbianceMoment.START -> l.copy(start = action)
@@ -172,23 +181,26 @@ class HomeAssistantSettingsViewModel @Inject constructor(
         })
     }
 
-    fun setAmbianceEnabled(value: Boolean) = updateAmbiance { it.copy(enabled = value) }
+    fun setAmbianceEnabled(id: String, value: Boolean) = updateAmbiance(id) { it.copy(enabled = value) }
 
-    fun toggleKind(kind: String) = updateAmbiance { a ->
+    fun toggleKind(id: String, kind: String) = updateAmbiance(id) { a ->
         a.copy(kinds = if (kind in a.kinds) a.kinds - kind else a.kinds + kind)
     }
 
-    fun toggleDay(day: Int) = updateAmbiance { a ->
+    fun toggleDay(id: String, day: Int) = updateAmbiance(id) { a ->
         a.copy(days = if (day in a.days) a.days - day else a.days + day)
     }
 
-    fun setTimeMode(mode: AmbianceTimeMode) = updateAmbiance { it.copy(timeMode = mode) }
-    fun setStartMinute(minute: Int) = updateAmbiance { it.copy(startMinute = minute) }
-    fun setEndMinute(minute: Int) = updateAmbiance { it.copy(endMinute = minute) }
+    fun setTimeMode(id: String, mode: AmbianceTimeMode) = updateAmbiance(id) { it.copy(timeMode = mode) }
+    fun setStartMinute(id: String, minute: Int) = updateAmbiance(id) { it.copy(startMinute = minute) }
+    fun setEndMinute(id: String, minute: Int) = updateAmbiance(id) { it.copy(endMinute = minute) }
 
-    fun preview(moment: AmbianceMoment) = engine.preview(ambiance.value, moment)
+    fun preview(id: String, moment: AmbianceMoment) {
+        val a = ambiances.value.firstOrNull { it.id == id } ?: return
+        engine.preview(a, moment)
+    }
 
-    private fun updateAmbiance(change: (Ambiance) -> Ambiance) {
-        viewModelScope.launch { ambianceStore.updateCinema(change) }
+    private fun updateAmbiance(id: String, change: (Ambiance) -> Ambiance) {
+        viewModelScope.launch { ambianceStore.update(id, change) }
     }
 }

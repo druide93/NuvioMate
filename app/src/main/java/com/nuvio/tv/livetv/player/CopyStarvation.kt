@@ -15,6 +15,11 @@ package com.nuvio.tv.livetv.player
  * Not for a save that keeps up (OTT saves at 8-11x): waiting at the end of the copy there only
  * means the player hasn't read the copy's list again yet.
  *
+ * A request that came in slow from its start (also seen on PureTv: 0.3-0.4x from the first
+ * second) shows asking again doesn't get the fast start here: the next time it runs dry it
+ * stops asking at once, instead of after [maxFruitless] requests, each one a waiting screen of
+ * 15-50 s on PureTv (a frozen picture now and then is better than cuts, see the replay notes).
+ *
  * Plain numbers in and out, so it's tested on its own (see CopyStarvationTest).
  */
 internal class CopyStarvation(
@@ -36,6 +41,8 @@ internal class CopyStarvation(
     private val helpedPlayMs: Long = 45_000,
     /** Requests running that didn't help before it stops asking. */
     private val maxFruitless: Int = 3,
+    /** Stop at once when the last request came in slower than [slowRate] from its start. */
+    private val giveUpWhenSlowFromStart: Boolean = true,
 ) {
     enum class Verdict { WAIT, ASK_AGAIN, GIVE_UP }
 
@@ -46,9 +53,11 @@ internal class CopyStarvation(
     private var playedSinceAsked = 0L
     private var fruitless = 0
     private var gaveUp = false
+    /** How fast the current copy came in over its first [rateWindowMs] * 2/3, once known. */
+    private var startRate: Double? = null
 
     /** How things stood before the last [Verdict.ASK_AGAIN], for [declined]. */
-    private class Before(val askedAt: Long?, val helped: Boolean, val played: Long, val fruitless: Int)
+    private class Before(val askedAt: Long?, val helped: Boolean, val played: Long, val fruitless: Int, val startRate: Double?)
     private var before: Before? = null
 
     /** The save's speed (seconds saved per second of wall time) when it last said [Verdict.ASK_AGAIN]. */
@@ -64,6 +73,7 @@ internal class CopyStarvation(
         playedSinceAsked = 0L
         fruitless = 0
         gaveUp = false
+        startRate = null
         before = null
     }
 
@@ -77,6 +87,7 @@ internal class CopyStarvation(
         helpedSinceAsked = b.helped
         playedSinceAsked = b.played
         fruitless = b.fruitless
+        startRate = b.startRate
         before = null
     }
 
@@ -84,6 +95,7 @@ internal class CopyStarvation(
     fun newCopy() {
         frozen.clear()
         saves.clear()
+        startRate = null
     }
 
     /** Not playing from a copy that's still being saved right now (paused, loading, ended…). */
@@ -96,6 +108,9 @@ internal class CopyStarvation(
      * [waiting] true when playback wants to play and waits for more.
      */
     fun check(now: Long, savedMs: Long, positionMs: Long, waiting: Boolean): Verdict {
+        // Measured from the first piece saved: the provider's wait before it answers (15-50 s on
+        // PureTv) is not the speed it sends at.
+        if (saves.isEmpty() && savedMs <= 0) return Verdict.WAIT
         saves.addLast(longArrayOf(now, savedMs))
         while (saves.size > 2 && now - saves[1][0] >= rateWindowMs) saves.removeFirst()
         val ahead = savedMs - positionMs
@@ -109,13 +124,17 @@ internal class CopyStarvation(
         // Too soon to tell how fast it comes in (a copy only just started).
         if (span < rateWindowMs * 2 / 3) return Verdict.WAIT
         val rate = (savedMs - first[1]).toDouble() / span
+        // The first time the speed is known on this copy: how it came in from its start.
+        if (startRate == null) startRate = rate
         if (rate >= slowRate || frozen.size * periodMs < frozenNeededMs) return Verdict.WAIT
         val last = askedAt
         if (last != null && now - last < minGapMs) return Verdict.WAIT
-        before = Before(askedAt, helpedSinceAsked, playedSinceAsked, fruitless)
+        before = Before(askedAt, helpedSinceAsked, playedSinceAsked, fruitless, startRate)
         // Asked before, and it hardly played after that request: asking doesn't help here.
         fruitless = if (last != null && !helpedSinceAsked) fruitless + 1 else 0
-        if (fruitless >= maxFruitless) {
+        // Asked before, and that request was slow from its start: no fast start to get here.
+        val slowFromStart = giveUpWhenSlowFromStart && last != null && (startRate ?: Double.MAX_VALUE) < slowRate
+        if (fruitless >= maxFruitless || slowFromStart) {
             gaveUp = true
             before = null
             return Verdict.GIVE_UP
@@ -126,6 +145,7 @@ internal class CopyStarvation(
         playedSinceAsked = 0L
         frozen.clear()
         saves.clear()
+        startRate = null
         return Verdict.ASK_AGAIN
     }
 }

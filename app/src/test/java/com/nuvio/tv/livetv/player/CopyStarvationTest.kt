@@ -26,8 +26,8 @@ class CopyStarvationTest {
         val asksAgain: Boolean = true,
         /** Where playback starts in the show. */
         startAt: Long = 27_000,
+        val watch: CopyStarvation = CopyStarvation(),
     ) {
-        val watch = CopyStarvation()
         var now = 0L
         var linkStart = (startAt / 60_000) * 60_000
         var requestAt = 0L
@@ -187,8 +187,9 @@ class CopyStarvationTest {
 
     @Test
     fun `at most one request every 45 s`() {
-        // A request that changes nothing (the save goes on as slow as before).
-        val sim = Sim(rateAt = { 0.2 }, asksAgain = false)
+        // A request that changes nothing (the save goes on as slow as before; without the stop
+        // on a request slow from its start, so it asks more than once).
+        val sim = Sim(rateAt = { 0.2 }, asksAgain = false, watch = CopyStarvation(giveUpWhenSlowFromStart = false))
         sim.run(5 * 60_000)
         assertTrue(sim.asks.size >= 2)
         sim.asks.zipWithNext().forEach { (a, b) -> assertTrue("asked ${(b - a) / 1000} s apart", b - a >= 45_000) }
@@ -196,11 +197,45 @@ class CopyStarvationTest {
 
     @Test
     fun `it stops asking when requests don't help`() {
-        // Every new request is just as slow from its first second: three tries, then it waits.
-        val sim = Sim(rateAt = { 0.2 })
+        // Every new request is just as slow from its first second: three tries, then it waits
+        // (the rule without the stop on a request slow from its start, see the test below).
+        val sim = Sim(rateAt = { 0.2 }, watch = CopyStarvation(giveUpWhenSlowFromStart = false))
         sim.run(20 * 60_000)
         assertTrue(sim.gaveUp)
         assertEquals(3, sim.asks.size)
+    }
+
+    @Test
+    fun `a request as slow from its start stops the asking at once`() {
+        // Seen on PureTv (Canal+ Sport, 0.3-0.4x from the first second): the one request that
+        // showed there's no fast start, then no more waiting screens.
+        val sim = Sim(rateAt = { 0.3 })
+        sim.run(20 * 60_000)
+        assertTrue(sim.gaveUp)
+        assertEquals(1, sim.asks.size)
+    }
+
+    @Test
+    fun `a request slow from its start is told from the provider's wait before it answers`() {
+        // Nothing saved for the first 30 s of a new copy (the provider hasn't answered yet), then
+        // 1.2x: that's a fast start, not a slow one.
+        val watch = CopyStarvation()
+        var t = 0L
+        var saved = 30_000L
+        fun step(rate: Double, waiting: Boolean) = run { t += 2_000; saved += (rate * 2_000).toLong(); watch.check(t, saved, saved - 2_000, waiting) }
+        repeat(12) { step(0.2, waiting = false) }
+        repeat(5) { step(0.2, waiting = true) }
+        assertEquals(CopyStarvation.Verdict.ASK_AGAIN, step(0.2, waiting = true))
+        watch.newCopy()
+        saved = 0L
+        repeat(15) { t += 2_000; assertEquals(CopyStarvation.Verdict.WAIT, watch.check(t, 0L, 0L, waiting = true)) }
+        // 1.2x for 90 s: plays on.
+        repeat(45) { step(1.2, waiting = false) }
+        // Then 0.25x and frozen: it asks again (the request did help), it doesn't give up.
+        val verdicts = (1..40).map { step(0.25, waiting = true) }
+        val asked = verdicts.indexOf(CopyStarvation.Verdict.ASK_AGAIN)
+        assertTrue(verdicts.toString(), asked >= 0)
+        assertTrue(verdicts.toString(), CopyStarvation.Verdict.GIVE_UP !in verdicts.take(asked))
     }
 
     @Test

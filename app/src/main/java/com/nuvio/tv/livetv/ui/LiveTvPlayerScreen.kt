@@ -73,7 +73,7 @@ import com.nuvio.tv.ui.theme.NuvioTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private enum class PlayerDialog { NONE, OPTIONS, AUDIO, SUBTITLES, SCREEN_SIZE, STREAM_INFO, SLEEP, BACKUPS, BACKUP_FLYOUT }
+private enum class PlayerDialog { NONE, OPTIONS, AUDIO, SUBTITLES, SCREEN_SIZE, STREAM_INFO, SLEEP, BACKUPS, BACKUP_FLYOUT, AMBIANCES }
 
 /** Right twice within this long, in full screen: the backup channels flyout. */
 /** Seconds before the next episode of a recording starts by itself. */
@@ -659,9 +659,12 @@ fun LiveTvPlayerScreen(
     // Home Assistant's Cinéma ambiance: a button once lights are chosen, lit while it runs.
     val ambianceInBar = viewModel.ambiance.available.collectAsState(initial = false).value
     val ambianceOn = viewModel.ambiance.running.collectAsState().value
-    // Other copies of this channel for the bar's backup button (live only; hidden channels included).
+    // Other copies of this channel for the bar's backup button (hidden channels included). In a
+    // replay: its copies from the same provider with a replay at that point (HD for an FHD one
+    // that comes in too slowly), picked to go on there from the same point.
     val backups = remember(current?.key, panelFull, playback.catchupTitle, backupsTick) {
-        current?.takeIf { playback.catchupTitle == null }?.let { viewModel.backupsFor(it) }.orEmpty()
+        if (playback.catchupTitle != null) viewModel.replayCopies()
+        else current?.let { viewModel.backupsFor(it) }.orEmpty()
     }
     // A live game on this channel: the other channels showing it, under this channel's own
     // copies in both backup lists (worked out again each time a list opens).
@@ -1043,7 +1046,7 @@ fun LiveTvPlayerScreen(
                                 }
                                 PanelControl.BACKUPS -> dialog = PlayerDialog.BACKUPS
                                 PanelControl.SPORTS -> openMultiview()
-                                PanelControl.AMBIANCE -> toast = if (viewModel.ambiance.toggle()) "Cinéma ambiance on" else "Cinéma ambiance off"
+                                PanelControl.AMBIANCE -> dialog = PlayerDialog.AMBIANCES
                                 PanelControl.MORE -> openGear()
                                 PanelControl.TIMELINE, null -> Unit
                             }
@@ -1620,8 +1623,11 @@ fun LiveTvPlayerScreen(
                 onPick = { ch ->
                     dialog = PlayerDialog.NONE
                     if (ch.key != playback.channelKey) {
-                        viewModel.preview(ch)
-                        showBanner()
+                        if (playback.catchupTitle != null) viewModel.switchReplayTo(ch)
+                        else {
+                            viewModel.preview(ch)
+                            showBanner()
+                        }
                     }
                     scope.launch { delay(60); runCatching { rootFocus.requestFocus() } }
                 },
@@ -1928,6 +1934,19 @@ fun LiveTvPlayerScreen(
                 onDismiss = { dialog = PlayerDialog.NONE; scope.launch { delay(60); runCatching { rootFocus.requestFocus() } } }
             )
         }
+        PlayerDialog.AMBIANCES -> AmbianceDialog(
+            running = viewModel.ambiance.runningId.collectAsState().value,
+            onPick = { id ->
+                viewModel.ambiance.choose(id)
+                toast = when (id) {
+                    null -> "Lights back to normal"
+                    else -> LiveTvTexts.trf("{0} ambiance", LiveTvTexts.tr(AMBIANCE_CHOICES.firstOrNull { it.first == id }?.second ?: id))
+                }
+                dialog = PlayerDialog.NONE
+                scope.launch { delay(60); runCatching { rootFocus.requestFocus() } }
+            },
+            onDismiss = { dialog = PlayerDialog.NONE }
+        )
         PlayerDialog.SLEEP -> SleepTimerDialog(
             onPick = { minutes ->
                 viewModel.setSleepTimer(minutes)
@@ -1946,17 +1965,21 @@ fun LiveTvPlayerScreen(
             gameGuide = { ch -> gameBackups?.guideFor(ch, viewModel.currentProgram(ch.key), System.currentTimeMillis(), settings.use24HourClock) },
             playingKey = playback.channelKey,
             startKey = backupMenuLastKey,
-            onLongPress = { ch -> if (ch.sourceId != com.nuvio.tv.livetv.sports.SportsAddonSource.SOURCE_ID) { backupMenuFor = ch; backupMenuLastKey = ch.key } },
+            // A replay's copies have no channel menu (record, favorites…): that's for live.
+            onLongPress = { ch -> if (playback.catchupTitle == null && ch.sourceId != com.nuvio.tv.livetv.sports.SportsAddonSource.SOURCE_ID) { backupMenuFor = ch; backupMenuLastKey = ch.key } },
             settings = settings,
             playlistNames = playlistNamesForBackups,
-            nowTitle = { key -> viewModel.currentProgram(key)?.title },
+            nowTitle = { key -> if (playback.catchupTitle != null) null else viewModel.currentProgram(key)?.title },
             onPick = { ch ->
                 dialog = PlayerDialog.NONE
                 backupMenuLastKey = null
                 if (ch.key != playback.channelKey) {
-                    closeFull()
-                    viewModel.preview(ch)
-                    showBanner()
+                    if (playback.catchupTitle != null) viewModel.switchReplayTo(ch)
+                    else {
+                        closeFull()
+                        viewModel.preview(ch)
+                        showBanner()
+                    }
                 }
                 scope.launch { delay(60); runCatching { rootFocus.requestFocus() } }
             },
@@ -2311,6 +2334,36 @@ private fun qualityName(height: Int): String? = when {
     height >= 700 -> "HD"
     height > 0 -> "SD"
     else -> null
+}
+
+/** The player's ambiance list (Home Assistant), in the order of [com.nuvio.tv.core.homeassistant.Ambiance.IDS]. */
+private val AMBIANCE_CHOICES = listOf(
+    com.nuvio.tv.core.homeassistant.Ambiance.CINEMA to "Cinema",
+    com.nuvio.tv.core.homeassistant.Ambiance.SPORT to "Sport",
+    com.nuvio.tv.core.homeassistant.Ambiance.NIGHT to "Night"
+)
+
+/**
+ * The bar's ambiance button: one of the ambiances on now, on what plays (until it stops), or
+ * the lights back to normal. The one running is ticked and has the focus.
+ */
+@Composable
+private fun AmbianceDialog(running: String?, onPick: (String?) -> Unit, onDismiss: () -> Unit) {
+    val first = remember { FocusRequester() }
+    val focusAt = AMBIANCE_CHOICES.indexOfFirst { it.first == running }.takeIf { it >= 0 } ?: 0
+    LiveDialog(onDismiss = onDismiss, width = 380.dp) {
+        LiveText("Ambiance", size = 20.sp, weight = FontWeight.Bold)
+        LiveText("Home Assistant lights, until playback stops", color = NuvioTheme.colors.TextSecondary, size = 13.sp)
+        Spacer(Modifier.height(12.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            AMBIANCE_CHOICES.forEachIndexed { i, (id, label) ->
+                val tick = if (id == running) "  ✓" else ""
+                MenuItem(LiveTvTexts.tr(label) + tick, if (i == focusAt) Modifier.focusRequester(first) else Modifier) { onPick(id) }
+            }
+            MenuItem("Normal light") { onPick(null) }
+        }
+    }
+    LaunchedEffect(Unit) { delay(60); runCatching { first.requestFocus() } }
 }
 
 @Composable

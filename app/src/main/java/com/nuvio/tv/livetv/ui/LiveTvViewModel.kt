@@ -861,9 +861,18 @@ class LiveTvViewModel @Inject constructor(
      * Plays [program] from the archive, starting [offsetMs] into it. [fresh]: a replay picked now
      * (false for a skip inside the replay playing, or it carrying on), which gets the waiting screen.
      */
-    fun playCatchup(channel: LiveChannel, program: EpgProgram, offsetMs: Long = 0L, fresh: Boolean = true): Boolean {
+    fun playCatchup(channel: LiveChannel, program: EpgProgram, offsetMs: Long = 0L, fresh: Boolean = true, useChoice: Boolean = true): Boolean {
         // A replay just picked and on its way replaces what plays now: no restart of that.
         if (!fresh && catchupPickPending()) return true
+        // Another copy chosen for this channel's replays (HD for an FHD one that came in too
+        // slowly): played there, from the same time.
+        if (fresh && useChoice) chosenReplayCopy(channel, program.startMs + offsetMs.coerceAtLeast(0L))?.let { copy ->
+            val absolute = program.startMs + offsetMs.coerceAtLeast(0L)
+            val at = programs.value[copy.key].orEmpty().firstOrNull { absolute >= it.startMs && absolute < it.stopMs } ?: program
+            com.nuvio.tv.livetv.model.LiveTvLoadReport.add("Catch-up on ${channel.name}: played on ${copy.name}, as chosen for this channel's replays")
+            com.nuvio.tv.livetv.record.LiveTvNotice.show(LiveTvTexts.trf("Replay on {0} (your choice for this channel)", copy.name))
+            return playCatchup(copy, at, absolute - at.startMs, fresh = true, useChoice = false)
+        }
         // A replay still waiting for its time zone gives way to this one; one just picked also
         // replaces a skip on its way.
         if (fresh) cancelPendingCatchup() else { catchupZoneJob?.cancel(); catchupZoneJob = null }
@@ -1479,6 +1488,8 @@ class LiveTvViewModel @Inject constructor(
         if (playback.state.value.channelKey != s.channel.key) return
         val id = "${s.channel.key}|${s.program.startMs}"
         if (id in lighterDeclined) return
+        // Turned down before on this channel: not offered again (its replays stay as they are).
+        if (twinChoices[s.channel.key] == "") return
         // Still up: it stays as it is (its time starts again).
         val up = _lighterOffer.value?.takeIf { it.from.key == s.channel.key }
         val offer = up ?: run {
@@ -1535,27 +1546,113 @@ class LiveTvViewModel @Inject constructor(
         return pickLighter(own, candidates)
     }
 
-    /** OK on the offer: the replay goes on from the same point on the lighter copy. */
+    /**
+     * OK on the offer: the replay goes on from the same point on the lighter copy, and that
+     * channel's replays play there from now on (see [chosenReplayCopy]).
+     */
     fun acceptLighterReplay(): Boolean {
         val offer = _lighterOffer.value ?: return false
         dismissLighterOffer()
         val s = _catchup.value?.takeIf { it.channel.key == offer.from.key && it.recordingId == null } ?: return false
+        rememberTwinChoice(offer.from.key, offer.to.key)
+        return switchReplay(s, offer.to, offer.quality)
+    }
+
+    /** The replay [s] goes on from the same point on [to] (another copy of its channel). */
+    private fun switchReplay(s: CatchupSession, to: LiveChannel, quality: String?): Boolean {
         val pos = catchupPositionMs() ?: return false
         val absolute = s.program.startMs + pos
         // The show at that point in its own guide, else in this one's (they share a guide on PureTv),
         // else the show it started on (a replay is asked by its times, not its title).
         fun showAt(key: String) = programs.value[key].orEmpty().firstOrNull { absolute >= it.startMs && absolute < it.stopMs }
-        val at = showAt(offer.to.key) ?: showAt(s.channel.key) ?: s.program
+        val at = showAt(to.key) ?: showAt(s.channel.key) ?: s.program
         com.nuvio.tv.livetv.model.LiveTvLoadReport.add(
-            "Catch-up: switched from ${s.channel.name} to ${offer.to.name} (${offer.quality}), ${pos / 1000} s into \"${s.program.title}\""
+            "Catch-up: switched from ${s.channel.name} to ${to.name}" + (quality?.let { " ($it)" } ?: "") +
+                ", ${pos / 1000} s into \"${s.program.title}\""
         )
-        return playCatchup(offer.to, at, absolute - at.startMs, fresh = true)
+        return playCatchup(to, at, absolute - at.startMs, fresh = true, useChoice = false)
     }
 
-    /** Back on the offer: this replay stays as it is, and isn't offered again. */
+    /**
+     * The bar's backup button during a replay: the replay's channel first, then its other copies
+     * from the same provider (any quality, best first) that have a replay at the point playing.
+     * Other playlists aren't offered: their archive is another provider's, with its own times
+     * and gaps (see [lighterTwin]). Empty when there are none.
+     */
+    fun replayCopies(): List<LiveChannel> {
+        val s = _catchup.value?.takeIf { it.recordingId == null && it.channel.stalkerRef == null } ?: return emptyList()
+        val index = backupIndex ?: return emptyList()
+        // The provider's own names (yours may have dropped the "FHD").
+        val raw = repository.channels.value.associateBy { it.key }
+        val name = backupName(raw[s.channel.key]?.name ?: s.channel.name)
+        if (name.length < 2) return emptyList()
+        val at = catchupPositionMs()?.let { s.program.startMs + it } ?: s.program.startMs
+        val now = System.currentTimeMillis()
+        val st = settings.value
+        val locked = userState.value.lockedGroups
+        val note = stationNote(s.channel.name)
+        val others = index[name].orEmpty().asSequence()
+            .filter { it.key != s.channel.key && it.sourceId == s.channel.sourceId && it.stalkerRef == null }
+            .filter { CatchupUrlBuilder.isAvailable(it.catchup, at, now) }
+            .filter { c -> val b = stationNote(c.name); note == null || b == null || note == b }
+            .filter { !com.nuvio.tv.livetv.parental.ParentalControls.isLocked(it.groupId, it.group, st, locked) }
+            .distinctBy { it.key }
+            .sortedByDescending { qualityRank(backupQuality(raw[it.key]?.name ?: it.name) ?: backupQuality(it.name)) }
+            .toList()
+        return if (others.isEmpty()) emptyList() else listOf(s.channel) + others
+    }
+
+    /**
+     * A copy picked in the replay's backup list: the replay goes on there from the same point,
+     * and that channel's replays play there from now on. Picking back the copy whose replays went
+     * to this one undoes that choice instead.
+     */
+    fun switchReplayTo(to: LiveChannel): Boolean {
+        val s = _catchup.value?.takeIf { it.recordingId == null } ?: return false
+        if (to.key == s.channel.key) return false
+        if (twinChoices[to.key] == s.channel.key) rememberTwinChoice(to.key, null) else rememberTwinChoice(s.channel.key, to.key)
+        dismissLighterOffer()
+        val raw = repository.channels.value.firstOrNull { it.key == to.key }
+        return switchReplay(s, to, backupQuality(raw?.name ?: to.name) ?: backupQuality(to.name))
+    }
+
+    /**
+     * Per channel, the choice made on its replays (see LiveTvPreferences.catchupTwinChoices):
+     * another copy's key, or "" (the lighter copy turned down). Read once at start.
+     */
+    private val twinChoices = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    init {
+        viewModelScope.launch { runCatching { prefs.catchupTwinChoices() }.getOrNull()?.let { twinChoices.putAll(it) } }
+    }
+
+    private fun rememberTwinChoice(channelKey: String, choice: String?) {
+        if (choice == null) twinChoices.remove(channelKey) else twinChoices[channelKey] = choice
+        viewModelScope.launch { runCatching { prefs.setCatchupTwinChoice(channelKey, choice) } }
+    }
+
+    /**
+     * The copy chosen for [ch]'s replays, when it still is one: same provider, a replay at
+     * [atMs], not locked. Null otherwise (the channel's own replay then plays).
+     */
+    private fun chosenReplayCopy(ch: LiveChannel, atMs: Long): LiveChannel? {
+        val key = twinChoices[ch.key]?.takeIf { it.isNotEmpty() && it != ch.key } ?: return null
+        val index = backupIndex ?: return null
+        val rawName = repository.channels.value.firstOrNull { it.key == ch.key }?.name ?: ch.name
+        val copy = index[backupName(rawName)].orEmpty().firstOrNull { it.key == key }
+            ?: index[backupName(ch.name)].orEmpty().firstOrNull { it.key == key }
+            ?: return null
+        if (copy.sourceId != ch.sourceId || copy.stalkerRef != null) return null
+        if (!CatchupUrlBuilder.isAvailable(copy.catchup, atMs, System.currentTimeMillis())) return null
+        if (com.nuvio.tv.livetv.parental.ParentalControls.isLocked(copy.groupId, copy.group, settings.value, userState.value.lockedGroups)) return null
+        return copy
+    }
+
+    /** Back on the offer: this replay stays as it is, and that channel isn't offered it again. */
     fun declineLighterReplay() {
         val offer = _lighterOffer.value ?: return
         lighterDeclined += "${offer.from.key}|${offer.programStartMs}"
+        rememberTwinChoice(offer.from.key, "")
         // The show playing now too: the replay may have run on into the next one while the offer
         // was up, and its next freeze offered it again.
         _catchup.value?.takeIf { it.channel.key == offer.from.key }?.let { lighterDeclined += "${offer.from.key}|${it.program.startMs}" }
@@ -1880,7 +1977,9 @@ class LiveTvViewModel @Inject constructor(
      */
     suspend fun details(channelKey: String, program: EpgProgram): EpgProgram {
         if (!repository.lightPrograms || program.description != null || program.people.isNotEmpty()) return program
-        val key = "$channelKey|${program.startMs}"
+        // The title in the key: after a guide update another show can sit at that time, and the
+        // one remembered (its title and description) came back in its place until a restart.
+        val key = "$channelKey|${program.startMs}|${program.title}"
         detailCache[key]?.let { return it }
         val shift = settings.value.epgOffsetMinutes * 60_000L
         val full = repository.programDetails(channelKey, program.startMs - shift) ?: return program

@@ -38,8 +38,49 @@ data class LightSetup(
     }
 
     companion object {
+        /**
+         * What [light] does in ambiance [ambianceId] until changed: see [cinema], and for the others
+         * Sport (a clear neutral light on, nothing on pause) and Nuit (very low or off, nothing on
+         * pause). All of them put the light back as it was at the end.
+         */
+        fun defaults(light: HaLight, ambianceId: String = Ambiance.CINEMA): LightSetup =
+            if (ambianceId == Ambiance.CINEMA) cinemaDefaults(light)
+            else defaultsFor(ambianceId, light.entityId, light.name, light.capabilities.brightness)
+
+        /** As [defaults], for a light known by its id and name only ([dims]: null when not known). */
+        fun defaultsFor(ambianceId: String, entityId: String, name: String, dims: Boolean?): LightSetup = when (ambianceId) {
+            Ambiance.SPORT -> LightSetup(
+                entityId = entityId,
+                name = name,
+                start = LightAction(LightActionType.ON, brightness = 70, color = LightColor.NEUTRAL.key),
+                pause = LightAction(LightActionType.NOTHING),
+                end = LightAction(LightActionType.RESTORE)
+            )
+            Ambiance.NIGHT -> LightSetup(
+                entityId = entityId,
+                name = name,
+                // A light that dims: just a glow; one that doesn't (or not known): off.
+                start = if (dims == true) LightAction(LightActionType.ON, brightness = 10, color = LightColor.VERY_WARM.key)
+                else LightAction(LightActionType.OFF),
+                pause = LightAction(LightActionType.NOTHING),
+                end = LightAction(LightActionType.RESTORE)
+            )
+            else -> cinema(entityId, name, dims)
+        }
+
+        /** Off for the film, a soft warm light on pause (lights that dim), back as it was at the end. */
+        private fun cinema(entityId: String, name: String, dims: Boolean?): LightSetup =
+            LightSetup(
+                entityId = entityId,
+                name = name,
+                start = LightAction(LightActionType.OFF),
+                pause = if (dims == true) LightAction(LightActionType.ON, brightness = 40, color = LightColor.WARM.key)
+                else LightAction(LightActionType.NOTHING),
+                end = LightAction(LightActionType.RESTORE)
+            )
+
         /** Off for the film, a soft warm light on pause, back as it was at the end. */
-        fun defaults(light: HaLight): LightSetup {
+        fun cinemaDefaults(light: HaLight): LightSetup {
             val caps = light.capabilities
             val pause = when {
                 caps.brightness -> LightAction(
@@ -63,16 +104,23 @@ data class LightSetup(
 enum class AmbianceMoment { START, PAUSE, END }
 
 /**
- * The player's Cinéma button. [FORCED_ON]: the ambiance runs on whatever plays (live included),
- * whatever the kinds, days and times chosen. [FORCED_OFF]: it stays off even where it would
- * start by itself. Both last until playback stops, then it's [AUTO] again.
+ * The player's ambiance button. [FORCED_ON]: the ambiance picked there runs on whatever plays
+ * (live included), whatever the kinds, days and times chosen. [FORCED_OFF] ("Lumière normale"):
+ * none runs, even where one would start by itself. Both last until playback stops, then it's
+ * [AUTO] again.
  */
 enum class AmbianceOverride { AUTO, FORCED_ON, FORCED_OFF }
+
+/** What the player's ambiance button asked for: [mode], and with [AmbianceOverride.FORCED_ON] which ambiance. */
+data class AmbianceManual(val mode: AmbianceOverride = AmbianceOverride.AUTO, val id: String? = null)
 
 @Serializable
 enum class AmbianceTimeMode { ALWAYS, NIGHT, RANGE }
 
-/** An ambiance: when it applies, and what each chosen light does. Only "Cinéma" for now. */
+/**
+ * An ambiance: when it applies by itself, and what each chosen light does. Three of them:
+ * Cinéma, Sport and Nuit (see [IDS]); the lights are the same for all, each with its own actions.
+ */
 @Serializable
 data class Ambiance(
     val id: String = CINEMA,
@@ -89,6 +137,27 @@ data class Ambiance(
 ) {
     companion object {
         const val CINEMA = "cinema"
+        const val SPORT = "sport"
+        const val NIGHT = "night"
+        /** In the order the player's list and the settings show them; the first that applies runs. */
+        val IDS = listOf(CINEMA, SPORT, NIGHT)
+
+        /**
+         * A new ambiance [id], with the same lights as [cinema] (their actions: [LightSetup.defaultsFor]).
+         * Not on by itself: Sport would apply to Live TV, Nuit to films and episodes at night.
+         */
+        fun blank(id: String, cinema: Ambiance?): Ambiance {
+            val lights = cinema?.lights.orEmpty().map { l ->
+                // Dims when the Cinéma setup gives it a brightness below full somewhere.
+                val dims = listOf(l.start, l.pause).any { it.type == LightActionType.ON && it.brightness < 100 }
+                LightSetup.defaultsFor(id, l.entityId, l.name, dims.takeIf { it })
+            }
+            return when (id) {
+                SPORT -> Ambiance(id = SPORT, kinds = setOf(NowPlayingActivity.LIVE.haValue), lights = lights)
+                NIGHT -> Ambiance(id = NIGHT, timeMode = AmbianceTimeMode.NIGHT, lights = lights)
+                else -> Ambiance(id = id, lights = lights)
+            }
+        }
     }
 }
 

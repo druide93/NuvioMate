@@ -59,63 +59,78 @@ class AmbianceEngine @Inject constructor(
     private val _status = MutableStateFlow<AmbianceStatus>(AmbianceStatus.Idle)
     val status: StateFlow<AmbianceStatus> = _status.asStateFlow()
 
-    /** A running ambiance: how the lights were, what we set them to, and what they can do. */
+    /** A running ambiance: which one, how the lights were, what we set them to, and what they can do. */
     private class Session(
-        val before: Map<String, LightSnapshot>,
-        val caps: Map<String, LightCapabilities>,
+        var ambiance: Ambiance,
+        val before: MutableMap<String, LightSnapshot>,
+        val caps: MutableMap<String, LightCapabilities>,
         // Lights are driven in parallel, so this map is written from several coroutines.
         val expected: MutableMap<String, AmbianceRules.Expected?> = java.util.Collections.synchronizedMap(mutableMapOf()),
         var paused: Boolean = false
     )
 
     private var session: Session? = null
-        set(value) { field = value; _running.value = value != null }
+        set(value) { field = value; _running.value = value != null; _runningId.value = value?.ambiance?.id }
     private var previewJob: Job? = null
 
-    /** The player's Cinéma button (see [AmbianceOverride]); back to AUTO when playback stops. */
-    private val override = MutableStateFlow(AmbianceOverride.AUTO)
+    /** The player's ambiance button (see [AmbianceOverride]); back to AUTO when playback stops. */
+    private val override = MutableStateFlow(AmbianceManual())
 
     private val _running = MutableStateFlow(false)
-    /** True while the lights are in the ambiance (the player's Cinéma button shows lit). */
+    /** True while the lights are in an ambiance (the player's ambiance button shows lit). */
     val running: StateFlow<Boolean> = _running.asStateFlow()
 
-    /** The player shows its Cinéma button once at least one light is chosen. */
-    val available: Flow<Boolean> = store.cinema.map { it.lights.isNotEmpty() }.distinctUntilChanged()
+    private val _runningId = MutableStateFlow<String?>(null)
+    /** The ambiance the lights are in ([Ambiance.CINEMA]…), or null: marked in the player's list. */
+    val runningId: StateFlow<String?> = _runningId.asStateFlow()
 
-    /** One step of playback for the ambiance; [stopped] when nothing plays any more. */
-    private data class Step(val phase: AmbianceRules.Phase?, val onScreen: Boolean, val stopped: Boolean)
+    /** The player shows its ambiance button once at least one light is chosen. */
+    val available: Flow<Boolean> = store.ambiances.map { all -> all.any { it.lights.isNotEmpty() } }.distinctUntilChanged()
+
+    /** One step of playback for the ambiance; [stopped] when nothing plays any more; [candidates]: ambiances that may run. */
+    private data class Step(val phase: AmbianceRules.Phase?, val onScreen: Boolean, val stopped: Boolean, val candidates: List<String>)
 
     fun start() {
         if (started) return
         started = true
         Log.i(TAG, "Ambiance engine started")
         scope.launch {
-            combine(store.cinema, override) { ambiance, manual -> ambiance to manual }.collectLatest { (ambiance, manual) ->
-                Log.i(TAG, "Ambiance: enabled=${ambiance.enabled} manual=$manual lights=${ambiance.lights.size} kinds=${ambiance.kinds} time=${ambiance.timeMode} days=${ambiance.days}")
-                if (ambiance.lights.isEmpty() || (!ambiance.enabled && manual != AmbianceOverride.FORCED_ON)) {
-                    withContext(NonCancellable) { mutex.withLock { endSession(ambiance) } }
-                    // Switched off by hand while it can't start by itself anyway: nothing left to hold.
-                    if (manual == AmbianceOverride.FORCED_OFF) override.value = AmbianceOverride.AUTO
+            combine(store.ambiances, override) { all, manual -> all to manual }.collectLatest { (all, manual) ->
+                // The one picked on the player's button, if it has lights; else those that start by themselves.
+                val forced = if (manual.mode == AmbianceOverride.FORCED_ON) all.firstOrNull { it.id == manual.id && it.lights.isNotEmpty() } else null
+                val auto = all.filter { it.enabled && it.lights.isNotEmpty() }
+                val mode = if (forced != null) AmbianceOverride.FORCED_ON else if (manual.mode == AmbianceOverride.FORCED_OFF) AmbianceOverride.FORCED_OFF else AmbianceOverride.AUTO
+                Log.i(TAG, "Ambiances: manual=$manual auto=${auto.map { it.id }} lights=${all.firstOrNull()?.lights?.size}")
+                if (forced == null && auto.isEmpty()) {
+                    withContext(NonCancellable) { mutex.withLock { endSession() } }
+                    // Switched off by hand while none can start by itself anyway: nothing left to hold.
+                    if (manual.mode != AmbianceOverride.AUTO) override.value = AmbianceManual()
                     return@collectLatest
                 }
                 val nowPlayingHub = hub.get()
                 combine(nowPlayingHub.nowPlaying, nowPlayingHub.onScreen) { now, onScreen ->
-                    val phase = AmbianceRules.phase(now, ambiance, manual)
-                    Log.d(TAG, "Now: ${now.activity}/${now.status} onScreen=$onScreen manual=$manual -> $phase")
-                    Step(phase, onScreen, stopped = now.activity == NowPlayingActivity.NONE)
+                    val candidates = when {
+                        forced != null -> listOf(forced)
+                        mode == AmbianceOverride.FORCED_OFF -> emptyList()
+                        else -> auto.filter { now.activity.haValue in it.kinds }
+                    }
+                    val phase = AmbianceRules.phase(now, candidates.firstOrNull() ?: Ambiance(), mode)
+                    Log.d(TAG, "Now: ${now.activity}/${now.status} onScreen=$onScreen manual=$manual -> $phase ${candidates.map { it.id }}")
+                    Step(phase, onScreen, stopped = now.activity == NowPlayingActivity.NONE, candidates = candidates.map { it.id })
                 }
                     .filter { it.phase != null }
                     .distinctUntilChanged()
                     .collectLatest { step ->
                         val phase = step.phase!!
-                        val wait = AmbianceRules.delayBefore(phase, step.onScreen, switchedOff = manual == AmbianceOverride.FORCED_OFF && !step.stopped)
-                        Log.i(TAG, "Phase $phase (onScreen=${step.onScreen}, stopped=${step.stopped}), acting in $wait ms")
+                        val wait = AmbianceRules.delayBefore(phase, step.onScreen, switchedOff = mode == AmbianceOverride.FORCED_OFF && !step.stopped)
+                        Log.i(TAG, "Phase $phase (onScreen=${step.onScreen}, stopped=${step.stopped}, ${step.candidates}), acting in $wait ms")
                         delay(wait)
                         // Once started, a step finishes: half the lights changed would be worse than a late change.
                         withContext(NonCancellable) {
-                            mutex.withLock { handle(phase, ambiance, manual) }
+                            val candidates = step.candidates.mapNotNull { id -> all.firstOrNull { it.id == id } }
+                            mutex.withLock { handle(phase, candidates, mode, all) }
                             // Playback is over: the button's choice was for what played.
-                            if (step.stopped && manual != AmbianceOverride.AUTO) override.compareAndSet(manual, AmbianceOverride.AUTO)
+                            if (step.stopped && manual.mode != AmbianceOverride.AUTO) override.compareAndSet(manual, AmbianceManual())
                         }
                     }
             }
@@ -123,13 +138,19 @@ class AmbianceEngine @Inject constructor(
     }
 
     /**
-     * The player's Cinéma button: ends the ambiance now if it runs, else starts it now on what's
-     * playing (live included, whatever the conditions). Returns true when it's being switched on.
+     * The player's ambiance list: [id] runs now on what's playing (live included, whatever its
+     * conditions), switching from the one running if another is; null ("Lumière normale") ends
+     * the one running and keeps them all off until playback stops.
      */
+    fun choose(id: String?) {
+        override.value = if (id == null) AmbianceManual(AmbianceOverride.FORCED_OFF) else AmbianceManual(AmbianceOverride.FORCED_ON, id)
+        Log.i(TAG, "Ambiance button: ${override.value}")
+    }
+
+    /** Cinéma on if no ambiance runs, else the lights back to normal. Returns true when switching one on. */
     fun toggle(): Boolean {
         val on = !_running.value
-        override.value = if (on) AmbianceOverride.FORCED_ON else AmbianceOverride.FORCED_OFF
-        Log.i(TAG, "Cinéma button: ${override.value}")
+        choose(if (on) Ambiance.CINEMA else null)
         return on
     }
 
@@ -157,27 +178,41 @@ class AmbianceEngine @Inject constructor(
         }
     }
 
-    private suspend fun handle(phase: AmbianceRules.Phase, ambiance: Ambiance, manual: AmbianceOverride) {
-        Log.i(TAG, "Handle $phase, session=${session != null}")
+    /**
+     * [candidates]: the ambiances that may run now, in order (the one picked on the player's
+     * button alone, else those that start by themselves on what plays); [all] for the latest
+     * settings of the one running.
+     */
+    private suspend fun handle(phase: AmbianceRules.Phase, candidates: List<Ambiance>, manual: AmbianceOverride, all: List<Ambiance>) {
+        Log.i(TAG, "Handle $phase, session=${session?.ambiance?.id}")
+        // The one running with its latest settings (lights or actions changed meanwhile).
+        session?.let { s -> all.firstOrNull { it.id == s.ambiance.id }?.let { s.ambiance = it } }
+        val forced = manual == AmbianceOverride.FORCED_ON
+        // Started by hand: now, whatever the day and time; else the first whose day and time fit.
+        suspend fun pick(): Ambiance? =
+            if (forced) candidates.firstOrNull()
+            else candidates.firstOrNull { a -> AmbianceRules.timeAllows(a, LocalDateTime.now(), isNight(a)) }
         try {
             when (phase) {
                 AmbianceRules.Phase.PLAYING -> {
                     val current = session
                     if (current == null) {
-                        // Started by hand: now, whatever the day and time.
-                        val night = if (manual == AmbianceOverride.FORCED_ON) null else isNight(ambiance)
-                        if (manual != AmbianceOverride.FORCED_ON && !AmbianceRules.timeAllows(ambiance, LocalDateTime.now(), night)) {
-                            Log.i(TAG, "Not now: day/time conditions not met (night=$night)")
-                            return
-                        }
+                        val ambiance = pick() ?: run { Log.i(TAG, "Not now: day/time conditions not met"); return }
                         val fresh = open(ambiance, reuseStored = true)
                         session = fresh
                         store.setSnapshot(StoredSnapshot(System.currentTimeMillis(), fresh.before.values.toList()))
                         eachLight(ambiance) { apply(fresh, it, it.start) }
                         _status.value = AmbianceStatus.Active(AmbianceMoment.START)
+                        return
+                    }
+                    // Another one asked for (the player's list), or what plays now is for another one.
+                    val stays = !forced && candidates.any { it.id == current.ambiance.id }
+                    val next = if (stays) null else pick()
+                    if (next != null && next.id != current.ambiance.id) {
+                        switchTo(current, next)
                     } else if (current.paused) {
                         current.paused = false
-                        eachLight(ambiance) { light ->
+                        eachLight(current.ambiance) { light ->
                             when {
                                 light.pause.type == LightActionType.NOTHING -> Unit
                                 light.start.type != LightActionType.NOTHING -> apply(current, light, light.start)
@@ -188,15 +223,15 @@ class AmbianceEngine @Inject constructor(
                     }
                 }
                 AmbianceRules.Phase.PAUSED -> {
-                    // Started by hand on a paused show: the start first, then the pause.
-                    if (session == null && manual == AmbianceOverride.FORCED_ON) handle(AmbianceRules.Phase.PLAYING, ambiance, manual)
+                    // Started (or switched) by hand on a paused show: the start first, then the pause.
+                    if (forced && session?.ambiance?.id != candidates.firstOrNull()?.id) handle(AmbianceRules.Phase.PLAYING, candidates, manual, all)
                     val current = session ?: return
                     if (current.paused) return
                     current.paused = true
-                    eachLight(ambiance) { apply(current, it, it.pause) }
+                    eachLight(current.ambiance) { apply(current, it, it.pause) }
                     _status.value = AmbianceStatus.Active(AmbianceMoment.PAUSE)
                 }
-                AmbianceRules.Phase.NONE -> endSession(ambiance)
+                AmbianceRules.Phase.NONE -> endSession()
             }
         } catch (e: HaApiException) {
             fail(e)
@@ -208,8 +243,34 @@ class AmbianceEngine @Inject constructor(
         }
     }
 
-    private suspend fun endSession(ambiance: Ambiance) {
+    /**
+     * From the ambiance running to [next] without going back to normal in between: the lights
+     * [next] doesn't drive go back as they were, the others take [next]'s actions (its pause ones
+     * when paused). How they all were before stays the one taken at the start.
+     */
+    private suspend fun switchTo(current: Session, next: Ambiance) {
+        Log.i(TAG, "Switch ${current.ambiance.id} -> ${next.id} (paused=${current.paused})")
+        val driven = next.lights.map { it.entityId }.toSet()
+        eachLight(current.ambiance) { light -> if (light.entityId !in driven) restore(current, light.entityId) }
+        // Lights new to this session: how they are now, and what they can do.
+        for (light in next.lights) if (light.entityId !in current.caps) {
+            val state = api.state(light.entityId) ?: continue
+            current.caps[light.entityId] = LightCapabilities.of(state["attributes"] as? kotlinx.serialization.json.JsonObject)
+            current.before[light.entityId] = LightSnapshot.of(light.entityId, state)
+        }
+        current.ambiance = next
+        _runningId.value = next.id
+        store.setSnapshot(StoredSnapshot(System.currentTimeMillis(), current.before.values.toList()))
+        eachLight(next) { light ->
+            val action = if (current.paused && light.pause.type != LightActionType.NOTHING) light.pause else light.start
+            apply(current, light, action)
+        }
+        _status.value = AmbianceStatus.Active(if (current.paused) AmbianceMoment.PAUSE else AmbianceMoment.START)
+    }
+
+    private suspend fun endSession() {
         val current = session ?: return
+        val ambiance = current.ambiance
         session = null
         try {
             eachLight(ambiance) { light ->
@@ -242,7 +303,7 @@ class AmbianceEngine @Inject constructor(
             caps[light.entityId] = LightCapabilities.of(state["attributes"] as? kotlinx.serialization.json.JsonObject)
             before[light.entityId] = storedById[light.entityId] ?: LightSnapshot.of(light.entityId, state)
         }
-        return Session(before, caps)
+        return Session(ambiance, before, caps)
     }
 
     private suspend fun apply(session: Session, light: LightSetup, action: LightAction) {

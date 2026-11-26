@@ -83,12 +83,13 @@ fun HomeAssistantSettingsContent(
             onOpen = open
         )
         HaPage.Lights -> HaLightsPage(viewModel)
-        HaPage.Ambiance -> HaAmbiancePage(
+        is HaPage.Ambiance -> HaAmbiancePage(
             viewModel = viewModel,
+            id = current.id,
             onOpenLights = { open(HaPage.Lights) },
-            onOpenLight = { open(HaPage.Light(it)) }
+            onOpenLight = { open(HaPage.Light(current.id, it)) }
         )
-        is HaPage.Light -> HaLightPage(viewModel, current.entityId)
+        is HaPage.Light -> HaLightPage(viewModel, current.ambianceId, current.entityId)
     }
 }
 
@@ -101,6 +102,7 @@ private fun HomeAssistantMainPage(
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val status by viewModel.status.collectAsStateWithLifecycle()
     val ambiance by viewModel.ambiance.collectAsStateWithLifecycle()
+    val ambiances by viewModel.ambiances.collectAsStateWithLifecycle()
     val apiCheck by viewModel.apiCheck.collectAsStateWithLifecycle()
     val hasToken by viewModel.hasLongLivedToken.collectAsStateWithLifecycle()
     var editing by remember { mutableStateOf<HaField?>(null) }
@@ -186,13 +188,16 @@ private fun HomeAssistantMainPage(
                             description = stringResource(R.string.ha_lights_section_desc)
                         )
                     }
-                    item(key = "ha_ambiance") {
-                        SettingsActionRow(
-                            title = stringResource(R.string.ha_amb_title),
-                            subtitle = stringResource(R.string.ha_amb_row_subtitle),
-                            value = stringResource(if (ambiance.enabled) R.string.ha_amb_on else R.string.ha_amb_off),
-                            onClick = { onOpen(HaPage.Ambiance) }
-                        )
+                    // Cinéma, Sport and Nuit: the player's ambiance button lists them.
+                    ambiances.forEach { a ->
+                        item(key = "ha_ambiance_${a.id}") {
+                            SettingsActionRow(
+                                title = ambianceTitle(a.id),
+                                subtitle = stringResource(R.string.ha_amb_row_subtitle),
+                                value = stringResource(if (a.enabled) R.string.ha_amb_on else R.string.ha_amb_off),
+                                onClick = { onOpen(HaPage.Ambiance(a.id)) }
+                            )
+                        }
                     }
                     item(key = "ha_lights") {
                         SettingsActionRow(

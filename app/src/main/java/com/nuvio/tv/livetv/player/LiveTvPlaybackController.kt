@@ -1845,6 +1845,31 @@ class LiveTvPlaybackController @Inject constructor(
         return onCatchupEnded?.invoke() == true
     }
 
+    /** When a replay played straight from the provider was waiting for more, lately (see [directReplaySlow]). */
+    private val directWaits = ArrayDeque<Long>()
+    private var directSlowSaidAt = 0L
+
+    /**
+     * A replay played straight from the provider (no copy on this box: not enough room, a
+     * provider that sends other bytes on a carry-on…) that keeps stopping to load, 12 s of the
+     * last 30: its provider sends it slower than it plays. Said to the view model, which offers a
+     * lighter copy of the channel, as for a copy that runs dry (see [copyStarved]); at most once
+     * a minute.
+     */
+    private fun directReplaySlow(p: ExoPlayer, ch: LiveChannel, now: Long) {
+        val direct = _state.value.catchupTitle != null && !replayLocal && archiveStarted && activeStalkerRef == null
+        if (!direct) { directWaits.clear(); return }
+        if (p.playbackState == Player.STATE_BUFFERING) directWaits.addLast(now)
+        while (directWaits.isNotEmpty() && now - directWaits.first() >= 30_000L) directWaits.removeFirst()
+        if (directWaits.size * 2_000L < 12_000L || now - directSlowSaidAt < 60_000L) return
+        directSlowSaidAt = now
+        directWaits.clear()
+        com.nuvio.tv.livetv.model.LiveTvLoadReport.add(
+            "Catch-up on ${ch.name}: played straight from the provider, it keeps stopping to load (12 s of the last 30)"
+        )
+        onCatchupSlow?.invoke()
+    }
+
     private fun checkStall() {
         val p = _player ?: return
         if (savedRecordingId != null) {
@@ -1879,6 +1904,7 @@ class LiveTvPlaybackController @Inject constructor(
         val stillLoading = p.playbackState == Player.STATE_BUFFERING && lastBuffered >= 0 && buffered > lastBuffered
         lastBuffered = buffered
         if (copyStarved(p, ch, now, pos)) return
+        directReplaySlow(p, ch, now)
         if (moving) {
             lastProgressAt = now
             if (_state.value.catchupTitle != null) { archiveStarted = true; catchupRestarts = 0; farDirectFailed = false }
