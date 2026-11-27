@@ -408,6 +408,8 @@ open class MainActivity : ComponentActivity() {
 
     private val pendingDeepLinkUrl = MutableStateFlow<String?>(null)
     private val pendingLaunchIntent = MutableStateFlow<Intent?>(null)
+    /** Live TV fork: this copy gave its intent to the one already open (see OneOpenApp). */
+    private var handedOver = false
 
     private lateinit var jankStats: JankStats
 
@@ -444,6 +446,12 @@ open class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
+        // Live TV fork: opened through another door while the app is already open (Continue
+        // watching, a Scout or Live TV row, ATV Launcher's icon): the open copy takes it over.
+        if (OneOpenApp.handOverIfAlreadyOpen(this, restoring = savedInstanceState != null)) {
+            handedOver = true
+            return
+        }
         // Live TV's own on-screen words in the app's language.
         com.nuvio.tv.livetv.ui.LiveTvTexts.init(this)
         // Live TV fork: a fresh open of the app (not a rebuild of the same screen), so "Start in
@@ -1157,13 +1165,21 @@ open class MainActivity : ComponentActivity() {
                         when (val deepLink = DeepLinkParser.parse(url)) {
                             is AppDeepLink.Meta -> {
                                 pendingDeepLinkUrl.value = null
+                                // Live TV fork: a link now reaches the app already open (see
+                                // OneOpenApp), maybe on another title's page. Single-top would
+                                // keep that page (its screen keeps the title it was opened for),
+                                // so it's only used for the very same title.
+                                val top = navController.currentBackStackEntry
+                                val sameTitle = top?.destination?.route == Screen.Detail.route &&
+                                    top.arguments?.getString("itemId") == deepLink.id &&
+                                    top.arguments?.getString("itemType") == deepLink.type
                                 navController.navigate(
                                     Screen.Detail.createRoute(
                                         itemId = deepLink.id,
                                         itemType = deepLink.type
                                     )
                                 ) {
-                                    launchSingleTop = true
+                                    launchSingleTop = sameTitle
                                 }
                             }
                             is AppDeepLink.Party -> {
@@ -1693,7 +1709,9 @@ open class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
-        PluginRuntimeHooks.onActivityDestroy()
+        OneOpenApp.closed(this)
+        // A copy that handed over never set itself as the crash reporter's screen.
+        if (!handedOver) PluginRuntimeHooks.onActivityDestroy()
     }
 }
 
