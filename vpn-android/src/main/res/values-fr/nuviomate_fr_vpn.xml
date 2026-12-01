@@ -83,4 +83,9 @@
     <string name="vpn_apply_all_detail">Partager le profil VPN choisi et le mode de protection avec tous les profils Nuvio qui suivent les réglages par défaut.</string>
     <string name="vpn_apply_one">Ce profil uniquement</string>
     <string name="vpn_apply_one_detail">Partir des réglages partagés et choisir un VPN ou un mode de protection propre à ce profil Nuvio.</string>
+
+    <!-- Textes de l’origine arrivés avec 1.2.0-beta.4.3. -->
+    <string name="vpn_allow_lan">Autoriser l’accès au réseau local</string>
+    <string name="vpn_allow_lan_detail">Se connecter directement aux adresses IP locales du réseau Wi-Fi ou Ethernet de cet appareil, comme 192.168.1.20. Les flux Internet suivent votre réglage VPN.</string>
+    <string name="vpn_allow_lan_failed">Impossible d’enregistrer le réglage d’accès au réseau local. Réessayez.</string>
 </resources>

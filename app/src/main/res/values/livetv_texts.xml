@@ -2259,6 +2259,146 @@
         <item>"Home Assistant lights, until playback stops"</item>
         <item>"Ambiance"</item>
         <item>"Sport"</item>
+        <item>"Add a title"</item>
+        <item>"Exclude titles"</item>
+        <item>"Excluded guide titles"</item>
+        <item>"Exclude a title"</item>
+        <item>"Edit excluded title"</item>
+        <item>"Programme title or phrase"</item>
+        <item>"Hide Sports Hub listings whose guide title contains one of these phrases."</item>
+        <item>"Event listings"</item>
+        <item>"Scheduled events"</item>
+        <item>"TV guide listings"</item>
+        <item>"Both"</item>
+        <item>"Schedule + TV guide"</item>
+        <item>"Choose the event cards shown for this league. Scheduled events come from the sports feeds; TV guide listings are extra events found in your guide. Your guide still helps find channels for scheduled events. Names you follow remain included."</item>
+        <item>"Watch live channel"</item>
+        <item>"Tune the current broadcast. Coverage may have moved on."</item>
+        <item>"Looking for live broadcasts. You can also search your playlist channels."</item>
+        <item>"No live channels available."</item>
+        <item>"No matching broadcast found. Search for a channel to watch it live."</item>
+        <item>"No channels matched this game. You can still pick one by name."</item>
+        <item>"Search your channels and TV guide for this game, or pick a channel by name."</item>
+        <item>"Find Channels"</item>
+        <item>"Finding channels"</item>
+        <item>"Checking channels"</item>
+        <item>"Channel Checks"</item>
+        <item>"Checks channel availability, resolution and FPS."</item>
+        <item>"Auto when idle"</item>
+        <item>"Idle only"</item>
+        <item>"Check when no stream is open."</item>
+        <item>"Skip automatic checks."</item>
+        <item>"Auto with preview"</item>
+        <item>"With preview"</item>
+        <item>"Also check while live video plays. Uses a second provider connection."</item>
+        <item>"Checks run on game pages and on grouped stations in the TV guide."</item>
+        <item>"Sorts by resolution, then FPS. With checks on, working feeds come first."</item>
+        <item>"Goal Pop-ups While Watching"</item>
+        <item>"When the game you're watching full screen scores, a card shows the new score and where the team now sits in the live table. OK on it opens the game panel"</item>
+        <item>"No channel found for {0}. Open Fix Channel to search or pick one."</item>
+        <item>"Channel list updated for {0}"</item>
+        <item>". To search now, open Fix channel and choose Find Channels."</item>
+        <item>"No matching channels yet. Open Fix channel to search your guide again or pick a channel by name."</item>
+        <item>"{0} has possession"</item>
+        <item>"{0} batting"</item>
+        <item>"Best"</item>
+        <item>"Loading the game's details"</item>
+        <item>"Nothing more about this game yet."</item>
+        <item>"Open full game page"</item>
+        <item>"Catching up to your Score Delay. This shows as soon as it's due."</item>
+        <item>"▲▼ places moved"</item>
+        <item>"◀ ▶ tabs · Back: close"</item>
+        <item>"Live table"</item>
+        <item>"OK · Game info"</item>
+        <item>"OK · Live table"</item>
+        <item>"Choose Show Scores in the Sports bar to see tables."</item>
+        <item>"Return to Sports Hub and choose Show Scores to see tables."</item>
+        <item>"Scoring, newest first"</item>
+        <item>"Newest first"</item>
+        <item>"Shows in the guide"</item>
+        <item>"Searching the guide"</item>
+        <item>"Nothing in the guide by that name"</item>
+        <item>"Showing the first 150: type more of the name to narrow it down"</item>
+        <item>"Shows matching “{0}”"</item>
+        <item>"Channel, number or show"</item>
+        <item>"Your channels"</item>
+        <item>"In the Live TV guide, hold OK on a show and choose Record or Record Series. Use + New Recording to schedule by time or keyword."</item>
+        <item>"To cancel, hold OK on this recording"</item>
+        <item>"Starting recording \"{0}\" now"</item>
+        <item>"Converting to HEVC"</item>
+        <item>"Preparing HEVC conversion"</item>
+        <item>"Waiting until playback and recording stop"</item>
+        <item>"Paused: recording optimization is Off"</item>
+        <item>"Conversion cancelled; original kept"</item>
+        <item>"Kept original: shared-folder recordings are not converted on this TV"</item>
+        <item>"HEVC did not make this recording meaningfully smaller."</item>
+        <item>"This recording already uses HEVC."</item>
+        <item>"This device has no supported hardware HEVC encoder."</item>
+        <item>"HEVC optimization requires Android 10 or newer."</item>
+        <item>"Not enough temporary space to optimize this recording safely."</item>
+        <item>"Recording names could not be refreshed from the network folder. Try opening Recordings again"</item>
+        <item>"The recording name could not be saved"</item>
+        <item>"Incomplete commercial scan"</item>
+        <item>"Commercial scan timed out"</item>
+        <item>"Android shut the commercial finder down (usually to free memory)"</item>
+        <item>"On-device commercial detector unavailable"</item>
+        <item>"Added to Downloads"</item>
+        <item>"Downloads"</item>
+        <item>"Choose a drive and folder for downloads."</item>
+        <item>"Couldn't open the download folder."</item>
+        <item>"Save downloads here"</item>
+        <item>"Size unknown"</item>
+        <item>"In the menu once anything is downloaded. Always in On Demand and Library too"</item>
+        <item>"Off the menu only: downloads still work, and Downloads is always in On Demand and Library"</item>
+        <item>"Or send a guide file from this phone (.xml or .xml.gz)"</item>
+        <item>"Sending the file"</item>
+        <item>"The file didn't arrive in full, or isn't a TV guide (XMLTV). Try again"</item>
+        <item>"That file is too big for the TV"</item>
+        <item>"Playback and seek preview settings, guide refresh, recording, sorting, search and Calendar. Compatible options are shared with your phone."</item>
+        <item>"Not checked"</item>
+        <item>"Working"</item>
+        <item>"Waiting"</item>
+        <item>"Timed out"</item>
+        <item>"Check cancelled"</item>
+        <item>"Check limit reached"</item>
+        <item>"Channel changed; check again"</item>
+        <item>"Channel is no longer available"</item>
+        <item>"That channel is no longer available"</item>
+        <item>"Channel search failed. Try again."</item>
+        <item>"Provider rate limited"</item>
+        <item>"Unsupported format"</item>
+        <item>"Unknown stream format"</item>
+        <item>"Video info pending"</item>
+        <item>"Video playing"</item>
+        <item>"Playback paused"</item>
+        <item>"Playing on this TV"</item>
+        <item>"Used backup"</item>
+        <item>"Protected"</item>
+        <item>"Unverified"</item>
+        <item>"On hold"</item>
+        <item>"VPN or provider"</item>
+        <item>"No video track"</item>
+        <item>"Too little video"</item>
+        <item>"Movie startup freeze recovered"</item>
+        <item>"Slow movie startup"</item>
+        <item>"This sample is separate from any saved crash."</item>
+        <item>"Action &amp; Adventure"</item>
+        <item>"Comedy"</item>
+        <item>"Crime"</item>
+        <item>"Documentary"</item>
+        <item>"Drama"</item>
+        <item>"Family"</item>
+        <item>"Fantasy"</item>
+        <item>"History"</item>
+        <item>"Horror"</item>
+        <item>"Music"</item>
+        <item>"Mystery"</item>
+        <item>"Reality"</item>
+        <item>"Science Fiction"</item>
+        <item>"Director"</item>
+        <item>"Duration"</item>
+        <item>"Edit"</item>
+        <item>"Remove"</item>
     </string-array>
     <string-array name="livetv_texts" tools:ignore="MissingTranslation">
         <item>" · Hold OK: 1 other stream"</item>
@@ -4518,5 +4658,145 @@
         <item>"Home Assistant lights, until playback stops"</item>
         <item>"Ambiance"</item>
         <item>"Sport"</item>
+        <item>"Add a title"</item>
+        <item>"Exclude titles"</item>
+        <item>"Excluded guide titles"</item>
+        <item>"Exclude a title"</item>
+        <item>"Edit excluded title"</item>
+        <item>"Programme title or phrase"</item>
+        <item>"Hide Sports Hub listings whose guide title contains one of these phrases."</item>
+        <item>"Event listings"</item>
+        <item>"Scheduled events"</item>
+        <item>"TV guide listings"</item>
+        <item>"Both"</item>
+        <item>"Schedule + TV guide"</item>
+        <item>"Choose the event cards shown for this league. Scheduled events come from the sports feeds; TV guide listings are extra events found in your guide. Your guide still helps find channels for scheduled events. Names you follow remain included."</item>
+        <item>"Watch live channel"</item>
+        <item>"Tune the current broadcast. Coverage may have moved on."</item>
+        <item>"Looking for live broadcasts. You can also search your playlist channels."</item>
+        <item>"No live channels available."</item>
+        <item>"No matching broadcast found. Search for a channel to watch it live."</item>
+        <item>"No channels matched this game. You can still pick one by name."</item>
+        <item>"Search your channels and TV guide for this game, or pick a channel by name."</item>
+        <item>"Find Channels"</item>
+        <item>"Finding channels"</item>
+        <item>"Checking channels"</item>
+        <item>"Channel Checks"</item>
+        <item>"Checks channel availability, resolution and FPS."</item>
+        <item>"Auto when idle"</item>
+        <item>"Idle only"</item>
+        <item>"Check when no stream is open."</item>
+        <item>"Skip automatic checks."</item>
+        <item>"Auto with preview"</item>
+        <item>"With preview"</item>
+        <item>"Also check while live video plays. Uses a second provider connection."</item>
+        <item>"Checks run on game pages and on grouped stations in the TV guide."</item>
+        <item>"Sorts by resolution, then FPS. With checks on, working feeds come first."</item>
+        <item>"Goal Pop-ups While Watching"</item>
+        <item>"When the game you're watching full screen scores, a card shows the new score and where the team now sits in the live table. OK on it opens the game panel"</item>
+        <item>"No channel found for {0}. Open Fix Channel to search or pick one."</item>
+        <item>"Channel list updated for {0}"</item>
+        <item>". To search now, open Fix channel and choose Find Channels."</item>
+        <item>"No matching channels yet. Open Fix channel to search your guide again or pick a channel by name."</item>
+        <item>"{0} has possession"</item>
+        <item>"{0} batting"</item>
+        <item>"Best"</item>
+        <item>"Loading the game's details"</item>
+        <item>"Nothing more about this game yet."</item>
+        <item>"Open full game page"</item>
+        <item>"Catching up to your Score Delay. This shows as soon as it's due."</item>
+        <item>"▲▼ places moved"</item>
+        <item>"◀ ▶ tabs · Back: close"</item>
+        <item>"Live table"</item>
+        <item>"OK · Game info"</item>
+        <item>"OK · Live table"</item>
+        <item>"Choose Show Scores in the Sports bar to see tables."</item>
+        <item>"Return to Sports Hub and choose Show Scores to see tables."</item>
+        <item>"Scoring, newest first"</item>
+        <item>"Newest first"</item>
+        <item>"Shows in the guide"</item>
+        <item>"Searching the guide"</item>
+        <item>"Nothing in the guide by that name"</item>
+        <item>"Showing the first 150: type more of the name to narrow it down"</item>
+        <item>"Shows matching “{0}”"</item>
+        <item>"Channel, number or show"</item>
+        <item>"Your channels"</item>
+        <item>"In the Live TV guide, hold OK on a show and choose Record or Record Series. Use + New Recording to schedule by time or keyword."</item>
+        <item>"To cancel, hold OK on this recording"</item>
+        <item>"Starting recording \"{0}\" now"</item>
+        <item>"Converting to HEVC"</item>
+        <item>"Preparing HEVC conversion"</item>
+        <item>"Waiting until playback and recording stop"</item>
+        <item>"Paused: recording optimization is Off"</item>
+        <item>"Conversion cancelled; original kept"</item>
+        <item>"Kept original: shared-folder recordings are not converted on this TV"</item>
+        <item>"HEVC did not make this recording meaningfully smaller."</item>
+        <item>"This recording already uses HEVC."</item>
+        <item>"This device has no supported hardware HEVC encoder."</item>
+        <item>"HEVC optimization requires Android 10 or newer."</item>
+        <item>"Not enough temporary space to optimize this recording safely."</item>
+        <item>"Recording names could not be refreshed from the network folder. Try opening Recordings again"</item>
+        <item>"The recording name could not be saved"</item>
+        <item>"Incomplete commercial scan"</item>
+        <item>"Commercial scan timed out"</item>
+        <item>"Android shut the commercial finder down (usually to free memory)"</item>
+        <item>"On-device commercial detector unavailable"</item>
+        <item>"Added to Downloads"</item>
+        <item>"Downloads"</item>
+        <item>"Choose a drive and folder for downloads."</item>
+        <item>"Couldn't open the download folder."</item>
+        <item>"Save downloads here"</item>
+        <item>"Size unknown"</item>
+        <item>"In the menu once anything is downloaded. Always in On Demand and Library too"</item>
+        <item>"Off the menu only: downloads still work, and Downloads is always in On Demand and Library"</item>
+        <item>"Or send a guide file from this phone (.xml or .xml.gz)"</item>
+        <item>"Sending the file"</item>
+        <item>"The file didn't arrive in full, or isn't a TV guide (XMLTV). Try again"</item>
+        <item>"That file is too big for the TV"</item>
+        <item>"Playback and seek preview settings, guide refresh, recording, sorting, search and Calendar. Compatible options are shared with your phone."</item>
+        <item>"Not checked"</item>
+        <item>"Working"</item>
+        <item>"Waiting"</item>
+        <item>"Timed out"</item>
+        <item>"Check cancelled"</item>
+        <item>"Check limit reached"</item>
+        <item>"Channel changed; check again"</item>
+        <item>"Channel is no longer available"</item>
+        <item>"That channel is no longer available"</item>
+        <item>"Channel search failed. Try again."</item>
+        <item>"Provider rate limited"</item>
+        <item>"Unsupported format"</item>
+        <item>"Unknown stream format"</item>
+        <item>"Video info pending"</item>
+        <item>"Video playing"</item>
+        <item>"Playback paused"</item>
+        <item>"Playing on this TV"</item>
+        <item>"Used backup"</item>
+        <item>"Protected"</item>
+        <item>"Unverified"</item>
+        <item>"On hold"</item>
+        <item>"VPN or provider"</item>
+        <item>"No video track"</item>
+        <item>"Too little video"</item>
+        <item>"Movie startup freeze recovered"</item>
+        <item>"Slow movie startup"</item>
+        <item>"This sample is separate from any saved crash."</item>
+        <item>"Action &amp; Adventure"</item>
+        <item>"Comedy"</item>
+        <item>"Crime"</item>
+        <item>"Documentary"</item>
+        <item>"Drama"</item>
+        <item>"Family"</item>
+        <item>"Fantasy"</item>
+        <item>"History"</item>
+        <item>"Horror"</item>
+        <item>"Music"</item>
+        <item>"Mystery"</item>
+        <item>"Reality"</item>
+        <item>"Science Fiction"</item>
+        <item>"Director"</item>
+        <item>"Duration"</item>
+        <item>"Edit"</item>
+        <item>"Remove"</item>
     </string-array>
 </resources>

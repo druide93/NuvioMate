@@ -2259,5 +2259,145 @@
         <item>"Lumières Home Assistant, jusqu’à la fin de la lecture"</item>
         <item>"Ambiance"</item>
         <item>"Sport"</item>
+        <item>"Ajouter un titre"</item>
+        <item>"Exclure des titres"</item>
+        <item>"Titres du guide exclus"</item>
+        <item>"Exclure un titre"</item>
+        <item>"Modifier le titre exclu"</item>
+        <item>"Titre ou expression du programme"</item>
+        <item>"Masque les programmes du guide dont le titre contient l’une de ces expressions."</item>
+        <item>"Événements affichés"</item>
+        <item>"Événements programmés"</item>
+        <item>"Programmes du guide TV"</item>
+        <item>"Les deux"</item>
+        <item>"Programme + guide TV"</item>
+        <item>"Choisissez les cartes d’événements affichées pour cette ligue. Les événements programmés viennent des flux sportifs ; les programmes du guide TV sont des événements en plus trouvés dans votre guide. Votre guide sert toujours à trouver les chaînes des événements programmés. Les noms que vous suivez restent inclus."</item>
+        <item>"Regarder la chaîne en direct"</item>
+        <item>"Passez sur la diffusion en cours. La retransmission a pu changer de chaîne."</item>
+        <item>"Recherche des diffusions en direct. Vous pouvez aussi chercher parmi les chaînes de vos playlists."</item>
+        <item>"Aucune chaîne en direct disponible."</item>
+        <item>"Aucune diffusion correspondante. Cherchez une chaîne pour la regarder en direct."</item>
+        <item>"Aucune chaîne ne correspond à ce match. Vous pouvez quand même en choisir une par son nom."</item>
+        <item>"Cherchez ce match dans vos chaînes et le guide TV, ou choisissez une chaîne par son nom."</item>
+        <item>"Trouver les chaînes"</item>
+        <item>"Recherche des chaînes"</item>
+        <item>"Vérification des chaînes"</item>
+        <item>"Vérification des chaînes"</item>
+        <item>"Vérifie la disponibilité, la résolution et les images/s des chaînes."</item>
+        <item>"Auto au repos"</item>
+        <item>"Au repos seulement"</item>
+        <item>"Vérifie quand aucun flux n’est ouvert."</item>
+        <item>"Aucune vérification automatique."</item>
+        <item>"Auto avec l’aperçu"</item>
+        <item>"Avec l’aperçu"</item>
+        <item>"Vérifie aussi pendant la lecture d’une vidéo en direct. Utilise une deuxième connexion au fournisseur."</item>
+        <item>"Les vérifications se font sur les pages des matchs et sur les chaînes regroupées du guide TV."</item>
+        <item>"Trie par résolution, puis par images/s. Avec les vérifications, les flux qui fonctionnent passent en premier."</item>
+        <item>"Alertes de but pendant le visionnage"</item>
+        <item>"Quand il y a un but dans le match que vous regardez en plein écran, une carte montre le nouveau score et la place de l’équipe au classement en direct. OK dessus ouvre le panneau du match"</item>
+        <item>"Aucune chaîne trouvée pour {0}. Ouvrez Corriger la chaîne pour en chercher ou en choisir une."</item>
+        <item>"Liste des chaînes mise à jour pour {0}"</item>
+        <item>". Pour chercher maintenant, ouvrez Corriger la chaîne et choisissez Trouver les chaînes."</item>
+        <item>"Pas encore de chaîne correspondante. Ouvrez Corriger la chaîne pour chercher à nouveau dans votre guide ou choisir une chaîne par son nom."</item>
+        <item>"{0} a la possession"</item>
+        <item>"{0} à la batte"</item>
+        <item>"Meilleur"</item>
+        <item>"Chargement des détails du match"</item>
+        <item>"Rien de plus sur ce match pour l’instant."</item>
+        <item>"Ouvrir la page du match"</item>
+        <item>"Rattrapage de votre retard des scores. Ceci s’affiche dès que c’est l’heure."</item>
+        <item>"▲▼ places gagnées ou perdues"</item>
+        <item>"◀ ▶ onglets · Retour : fermer"</item>
+        <item>"Classement en direct"</item>
+        <item>"OK · Infos du match"</item>
+        <item>"OK · Classement en direct"</item>
+        <item>"Choisissez Afficher les scores dans la barre Sport pour voir les classements."</item>
+        <item>"Revenez à Sport et choisissez Afficher les scores pour voir les classements."</item>
+        <item>"Buts, du plus récent au plus ancien"</item>
+        <item>"Du plus récent au plus ancien"</item>
+        <item>"Émissions dans le guide"</item>
+        <item>"Recherche dans le guide"</item>
+        <item>"Rien dans le guide sous ce nom"</item>
+        <item>"Les 150 premiers résultats : tapez davantage du nom pour affiner"</item>
+        <item>"Émissions correspondant à « {0} »"</item>
+        <item>"Chaîne, numéro ou émission"</item>
+        <item>"Vos chaînes"</item>
+        <item>"Dans le guide de la TV en direct, maintenez OK sur une émission et choisissez Enregistrer ou Enregistrer la série. Utilisez + Nouvel enregistrement pour programmer par horaire ou par mot-clé."</item>
+        <item>"Pour annuler, maintenez OK sur cet enregistrement"</item>
+        <item>"L’enregistrement de « {0} » commence maintenant"</item>
+        <item>"Conversion en HEVC"</item>
+        <item>"Préparation de la conversion HEVC"</item>
+        <item>"En attente de la fin de la lecture et des enregistrements"</item>
+        <item>"En pause : l’optimisation des enregistrements est désactivée"</item>
+        <item>"Conversion annulée ; original conservé"</item>
+        <item>"Original conservé : les enregistrements d’un dossier partagé ne sont pas convertis sur cette TV"</item>
+        <item>"Le HEVC ne réduisait pas assez la taille de cet enregistrement."</item>
+        <item>"Cet enregistrement est déjà en HEVC."</item>
+        <item>"Cet appareil n’a pas d’encodeur HEVC matériel compatible."</item>
+        <item>"L’optimisation HEVC demande Android 10 ou plus récent."</item>
+        <item>"Pas assez d’espace temporaire pour optimiser cet enregistrement sans risque."</item>
+        <item>"Les noms des enregistrements n’ont pas pu être relus dans le dossier réseau. Rouvrez Enregistrements"</item>
+        <item>"Le nouveau nom n’a pas pu être sauvegardé"</item>
+        <item>"Recherche des pubs incomplète"</item>
+        <item>"Recherche des pubs trop longue"</item>
+        <item>"Android a arrêté la recherche des pubs (en général pour libérer de la mémoire)"</item>
+        <item>"Détecteur de pubs indisponible sur cet appareil"</item>
+        <item>"Ajouté aux téléchargements"</item>
+        <item>"Téléchargements"</item>
+        <item>"Choisissez un disque et un dossier pour les téléchargements."</item>
+        <item>"Impossible d’ouvrir le dossier des téléchargements."</item>
+        <item>"Enregistrer les téléchargements ici"</item>
+        <item>"Taille inconnue"</item>
+        <item>"Dans le menu dès qu’un téléchargement existe. Toujours aussi dans À la demande et Bibliothèque"</item>
+        <item>"Retiré du menu seulement : les téléchargements fonctionnent toujours, et Téléchargements reste dans À la demande et Bibliothèque"</item>
+        <item>"Ou envoyez un fichier de guide depuis ce téléphone (.xml ou .xml.gz)"</item>
+        <item>"Envoi du fichier"</item>
+        <item>"Le fichier n’est pas arrivé en entier, ou ce n’est pas un guide TV (XMLTV). Réessayez"</item>
+        <item>"Ce fichier est trop gros pour la TV"</item>
+        <item>"Réglages de lecture et des aperçus de navigation, mise à jour du guide, enregistrement, tri, recherche et Calendrier. Les options compatibles sont partagées avec votre téléphone."</item>
+        <item>"Non vérifiée"</item>
+        <item>"Fonctionne"</item>
+        <item>"En attente"</item>
+        <item>"Délai dépassé"</item>
+        <item>"Vérification annulée"</item>
+        <item>"Limite de vérifications atteinte"</item>
+        <item>"Chaîne changée ; vérifiez à nouveau"</item>
+        <item>"La chaîne n’est plus disponible"</item>
+        <item>"Cette chaîne n’est plus disponible"</item>
+        <item>"La recherche de chaînes a échoué. Réessayez."</item>
+        <item>"Trop de demandes au fournisseur"</item>
+        <item>"Format non pris en charge"</item>
+        <item>"Format de flux inconnu"</item>
+        <item>"Infos vidéo en attente"</item>
+        <item>"Vidéo en lecture"</item>
+        <item>"Lecture en pause"</item>
+        <item>"En lecture sur cette TV"</item>
+        <item>"Secours utilisé"</item>
+        <item>"Protégée"</item>
+        <item>"Non vérifiée"</item>
+        <item>"En suspens"</item>
+        <item>"VPN ou fournisseur"</item>
+        <item>"Pas de piste vidéo"</item>
+        <item>"Trop peu de vidéo"</item>
+        <item>"Blocage au démarrage d’un film rattrapé"</item>
+        <item>"Démarrage lent d’un film"</item>
+        <item>"Cet exemple est distinct des plantages enregistrés."</item>
+        <item>"Action et aventure"</item>
+        <item>"Comédie"</item>
+        <item>"Policier"</item>
+        <item>"Documentaire"</item>
+        <item>"Drame"</item>
+        <item>"Famille"</item>
+        <item>"Fantastique"</item>
+        <item>"Histoire"</item>
+        <item>"Horreur"</item>
+        <item>"Musique"</item>
+        <item>"Mystère"</item>
+        <item>"Téléréalité"</item>
+        <item>"Science-fiction"</item>
+        <item>"Réalisateur"</item>
+        <item>"Durée"</item>
+        <item>"Modifier"</item>
+        <item>"Retirer"</item>
     </string-array>
 </resources>
