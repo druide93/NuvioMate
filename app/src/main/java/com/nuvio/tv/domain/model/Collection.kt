@@ -138,6 +138,15 @@ data class CollectionFolder(
     val heroBackdropUrl: String? = null,
     val heroVideoUrl: String? = null,
     val titleLogoUrl: String? = null,
+    // Live TV fork (On Demand Tidy View): a card that is just its name on this colour (ARGB),
+    // and what the page's top shows while the card is highlighted (a director's details).
+    val textCardTint: Long? = null,
+    /** The text card shows a lock (opening it asks for the parental PIN). */
+    val textCardLocked: Boolean = false,
+    val heroDescription: String? = null,
+    val heroTypeText: String? = null,
+    val heroYearText: String? = null,
+    val heroPlaceText: String? = null,
     val scoutMix: ScoutMixTile? = null
 ) {
     val catalogSources: List<CollectionCatalogSource>

@@ -94,7 +94,9 @@ sealed class ModernPayload {
         val heroBackdropUrl: String?,
         val heroVideoUrl: String?,
         val titleLogoUrl: String?,
-        val coverEmoji: String? = null
+        val coverEmoji: String? = null,
+        val textCardTint: Long? = null,
+        val textCardLocked: Boolean = false
     ) : ModernPayload()
 }
 
@@ -587,11 +589,12 @@ internal fun buildCollectionFolderItem(
         heroPreview = HeroPreview(
             title = if (folder.hideTitle) "" else title,
             logo = folder.titleLogoUrl,
-            description = mix?.about?.takeIf(String::isNotBlank),
-            contentTypeText = mix?.kind,
-            yearText = null,
+            description = mix?.about?.takeIf(String::isNotBlank) ?: folder.heroDescription,
+            contentTypeText = mix?.kind ?: folder.heroTypeText,
+            yearText = folder.heroYearText,
             runtimeText = mix?.shows,
             imdbText = null,
+            countryText = folder.heroPlaceText,
             genres = listOfNotNull(mix?.genre).asStable(),
             poster = imageUrl,
             backdrop = heroBackdrop,
@@ -609,7 +612,9 @@ internal fun buildCollectionFolderItem(
             heroBackdropUrl = folder.heroBackdropUrl,
             heroVideoUrl = folder.heroVideoUrl,
             titleLogoUrl = folder.titleLogoUrl,
-            coverEmoji = folder.coverEmoji
+            coverEmoji = folder.coverEmoji,
+            textCardTint = folder.textCardTint,
+            textCardLocked = folder.textCardLocked
         )
     )
 }

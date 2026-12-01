@@ -22,13 +22,22 @@ object LiveHttp {
         readTimeoutMs: Int = 20_000,
         policy: StalkerMediaPolicy? = null,
         lines: MutableCollection<HttpURLConnection>? = null,
+    ): HttpURLConnection = openObserved(url, headers, readTimeoutMs, policy, null, lines)
+
+    internal fun openObserved(
+        url: String, headers: Map<String, String>, readTimeoutMs: Int, policy: StalkerMediaPolicy?,
+        opening: ((HttpURLConnection) -> Unit)?,
+        lines: MutableCollection<HttpURLConnection>? = null,
     ): HttpURLConnection {
         var current = url
         var secureContext = URL(url).protocol.equals("https", true)
         var hops = 0
+        // The DNS setting: Cloudflare/Google always, "System" only after the normal lookup can't find the server.
+        var ownLookup = LiveDns.chosen()
         while (true) {
             val requestHeaders = if (policy == null) headers else StalkerMediaPolicy.withoutPortalHeaders(headers) + policy.headersFor(current, secureContext)
-            val c = com.nuvio.vpn.android.VpnHttpClient.openConnection(URL(current))
+            val c = if (ownLookup) com.nuvio.vpn.android.VpnHttpClient.openConnectionWith(URL(current), LiveDns.client)
+                else com.nuvio.vpn.android.VpnHttpClient.openConnection(URL(current))
             policy?.observe(c)
             c.connectTimeout = 15_000
             c.readTimeout = readTimeoutMs
@@ -39,7 +48,14 @@ object LiveHttp {
             }
             lines?.add(c)
             val code = try {
+                opening?.invoke(c)
                 c.responseCode
+            } catch (notFound: java.net.UnknownHostException) {
+                lines?.remove(c)
+                runCatching { c.disconnect() }
+                if (ownLookup) throw notFound
+                ownLookup = true
+                continue
             } catch (e: Exception) {
                 lines?.remove(c)
                 runCatching { c.disconnect() }

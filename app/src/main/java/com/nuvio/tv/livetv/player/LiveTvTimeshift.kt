@@ -12,6 +12,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import androidx.media3.datasource.DataSource
 import java.io.File
 import java.net.HttpURLConnection
 import com.nuvio.tv.livetv.stalker.StalkerPlayback
@@ -158,7 +159,9 @@ class LiveTvTimeshift(private val context: Context) {
         val kind: Kind,
         val startedAtMs: Long,
         val playUri: Uri,
-        val dir: File
+        val dir: File,
+        /** A continuous live view of this recorder's own TS connection. */
+        val liveTs: DataSource.Factory? = null,
     )
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -168,6 +171,15 @@ class LiveTvTimeshift(private val context: Context) {
     @Volatile var session: Session? = null
         private set
     @Volatile private var recording = false
+    private var liveFeed: LiveTsFeed? = null
+    private var retiringProvider: Job? = null
+    @Synchronized fun pendingLiveRelease(): Job? = retiringProvider?.takeUnless { it.isCompleted }
+    // A replacement may start before a canceled provider read has actually returned.
+    private val fastProvider = kotlinx.coroutines.sync.Mutex()
+    @Volatile var historyAvailable = false
+        private set
+    val liveReaderViable: Boolean get() = synchronized(this) { liveFeed?.bytes?.liveReaderViable == true }
+    @Synchronized fun setLivePaused(paused: Boolean) { liveFeed?.bytes?.setPaused(paused) }
 
     /** Time dropped from the start of an HLS recording (past the time limit). */
     @Volatile var trimmedMs: Long = 0L
@@ -234,12 +246,20 @@ class LiveTvTimeshift(private val context: Context) {
         mimeType: String? = null,
         /** A replay: when (wall clock) its link starts, to carry on with what airs after it (see recordTs). */
         linkStartMs: Long? = null,
+        /** Live TS: the player reads this recorder's own connection (picture first, history saved alongside). */
+        fastTs: Boolean = false,
+        /** [fastTs] taking over from a player that was already connected (the provider's one-slot cooldown). */
+        fastTsHandoff: Boolean = false,
     ): Session? {
         if (mimeType == StalkerMimeProbe.DASH) return null
         stop()
-        val dir = File(baseDir, System.currentTimeMillis().toString()).apply { mkdirs() }
-            .takeIf { it.exists() } ?: File(context.cacheDir, "timeshift/" + System.currentTimeMillis()).apply { mkdirs() }
+        val previousProvider = pendingLiveRelease()
         val isHls = mimeType == StalkerMimeProbe.HLS || url.lowercase().substringBefore('?').endsWith(".m3u8") || url.contains("m3u8", ignoreCase = true)
+        val shared = fastTs && reconnect && !isHls
+        // For a shared tune, even probing a slow drive must not delay the first live bytes.
+        val dir = if (shared) File(baseDir, java.util.UUID.randomUUID().toString())
+        else File(baseDir, System.currentTimeMillis().toString()).apply { mkdirs() }
+            .takeIf { it.exists() } ?: File(context.cacheDir, "timeshift/" + System.currentTimeMillis()).apply { mkdirs() }
         val now = System.currentTimeMillis()
         trimmedMs = 0L
         savedMs = 0L
@@ -247,18 +267,27 @@ class LiveTvTimeshift(private val context: Context) {
         answeredAtMs = 0L
         catchingUp = false
         recording = true
+        historyAvailable = true
         val local = File(dir, "index.m3u8")
+        val feed = if (shared) LiveTsFeed() else null
+        liveFeed = feed
         // The session is set before its recording starts: a recording carries on only while
         // it's still this one (see [alive]).
-        val s = Session(if (isHls) Kind.HLS else Kind.TS, now, Uri.fromFile(local), dir)
+        val s = Session(if (isHls) Kind.HLS else Kind.TS, now, Uri.fromFile(local), dir, feed)
         session = s
         ACTIVE += s.dir
         val open = java.util.concurrent.ConcurrentLinkedDeque<HttpURLConnection>()
         lines = open
         job = if (isHls) {
-            scope.launch { recordHls(url, headers, dir, local, keepMinutes ?: 24 * 60, live = reconnect, leadMs = leadMs, audioLanguage = audioLanguage, label = label, refreshStream = refreshStream, initialPolicy = policy, lines = open) }
+            scope.launch {
+                previousProvider?.join()
+                recordHls(url, headers, dir, local, keepMinutes ?: 24 * 60, live = reconnect, leadMs = leadMs, audioLanguage = audioLanguage, label = label, refreshStream = refreshStream, initialPolicy = policy, lines = open)
+            }
         } else {
-            scope.launch { recordTs(url, headers, dir, keepMinutes, reconnect, label, refreshStream, policy, open, linkStartMs) }
+            scope.launch {
+                previousProvider?.join()
+                recordTs(url, headers, dir, keepMinutes, reconnect, label, refreshStream, policy, open, linkStartMs, feed, fastTsHandoff)
+            }
         }
         return s
     }
@@ -287,7 +316,17 @@ class LiveTvTimeshift(private val context: Context) {
     /** Stops recording and deletes it. */
     @Synchronized fun stop() {
         recording = false
+        historyAvailable = false
         val old = job
+        val fast = liveFeed != null
+        liveFeed?.let { feed ->
+            val connection = feed.retire()
+            if (feed.requestedProvider) retiringProvider = feed.providerReleased
+            if (connection != null) {
+                scope.launch { runCatching { connection.disconnect() } }
+            }
+        }
+        liveFeed = null
         old?.cancel()
         job = null
         // Its connection is closed now, not once its current read returns (up to 20 s on a
@@ -302,9 +341,11 @@ class LiveTvTimeshift(private val context: Context) {
         val freed = savedBytes
         savedBytes = 0L
         session?.dir?.let { d ->
-            ACTIVE -= d
+            // A shared live tune's history is still written until its recorder has finished.
+            if (!fast) ACTIVE -= d
             if (freed > 0) releasing.addAndGet(freed)
             scope.launch {
+                if (fast) { old?.join(); ACTIVE -= d }
                 runCatching { d.deleteRecursively() }
                 if (freed > 0) releasing.addAndGet(-freed)
                 // The recording only notices it was stopped once its current read from the
@@ -330,7 +371,7 @@ class LiveTvTimeshift(private val context: Context) {
      */
     fun cleanLeftovers(dirs: List<File>, olderThanMs: Long = 0L) {
         scope.launch {
-            val keep = ACTIVE.toSet()
+            val keep = synchronized(ACTIVE) { ACTIVE.toSet() }
             runCatching {
                 dirs.distinct().flatMap { it.listFiles()?.toList().orEmpty() }.forEach { f: File ->
                     if (f in keep) return@forEach
@@ -376,6 +417,9 @@ class LiveTvTimeshift(private val context: Context) {
         /** This recording's open connections, which [stop] closes at once. */
         lines: MutableCollection<HttpURLConnection>,
         firstLinkStartMs: Long? = null,
+        /** Live, shared with the player (see [start]'s fastTs): bytes go to it, and history is saved alongside. */
+        feed: LiveTsFeed? = null,
+        fastTsHandoff: Boolean = false,
     ) {
         val writer = checkNotNull(currentCoroutineContext()[Job])
         // The link being saved, and when it starts: a replay close to live carries on with the
@@ -388,21 +432,22 @@ class LiveTvTimeshift(private val context: Context) {
         // Pieces past the time limit are dropped as new ones come in (it records on, behind you).
         // A replay (kept whole): a 10 s target, so playback close to what's saved sees new
         // pieces within seconds instead of freezing up to 20 s.
-        val segmenter = TsSegmenter(dir, keepSec = keepMinutes?.let { it * 60.0 }, fixedTargetSec = if (keepMinutes == null) REPLAY_LIST_TARGET_SEC else null)
+        val segmenter = TsSegmenter(
+            dir,
+            keepSec = keepMinutes?.let { it * 60.0 },
+            fixedTargetSec = if (keepMinutes == null) REPLAY_LIST_TARGET_SEC else null,
+            sharedLive = feed != null,
+        )
         val report = com.nuvio.tv.livetv.model.LiveTvLoadReport
         val began = System.currentTimeMillis()
         var opened = false
-        // The recording before this one (the replay before a skip, say) is closed first: asked
-        // while the provider still counted it, a replay was held 9 s before it answered, and a
-        // live channel was refused ("too many connections").
-        ProviderLine.awaitFree()
-        // The player has only just let go of its connection: give the provider a moment, or
-        // accounts with one connection can refuse (or later cut) this one. A replay waits less:
-        // every second here is a second more before its picture (2.5 s of an 11 s start). If the
-        // provider still counts the old connection and refuses, the next try comes 2 s later,
-        // which is still later than the one try used to come.
-        val waitLeft = (if (reconnect) 2_500L else 1_000L) - (System.currentTimeMillis() - began)
-        if (waitLeft > 0) delay(waitLeft)
+        var ownsProvider = false
+        // Shared live tune: the history is saved from the feed, away from the reads.
+        val archive = feed?.let {
+            CoroutineScope(currentCoroutineContext()).launch {
+                saveLiveHistory(writer, dir, feed, segmenter, keepMinutes)
+            }
+        }
         // A replay, for the Start-Up Report: when the provider answered, and whether the first
         // piece (what playback waits for) has been reported yet.
         var answeredAt = 0L
@@ -423,6 +468,22 @@ class LiveTvTimeshift(private val context: Context) {
         // The end of what's saved (to check a new connection carries on with the very same bytes).
         val tail = SavedTail(SPLICE_CHECK_BYTES)
         try {
+            // The recording before this one (the replay before a skip, say) is closed first: asked
+            // while the provider still counted it, a replay was held 9 s before it answered, and a
+            // live channel was refused ("too many connections").
+            ProviderLine.awaitFree()
+            // The player has only just let go of its connection: give the provider a moment, or
+            // accounts with one connection can refuse (or later cut) this one. A replay waits less:
+            // every second here is a second more before its picture (2.5 s of an 11 s start). If the
+            // provider still counts the old connection and refuses, the next try comes 2 s later,
+            // which is still later than the one try used to come. A shared live tune (the player
+            // reads this connection) waits only when it takes over from a player already connected.
+            if (feed == null || fastTsHandoff) {
+                val waitLeft = (if (reconnect) 2_500L else 1_000L) - (System.currentTimeMillis() - began)
+                if (waitLeft > 0) delay(waitLeft)
+            }
+            feed?.firstReader?.await()
+            if (feed != null) { fastProvider.lock(); ownsProvider = true }
             // Keeps going until you go live or change channel: a dropped connection is opened
             // again, with the gap marked, instead of ending the buffer (which sent you back to
             // live after half a minute or so).
@@ -432,7 +493,7 @@ class LiveTvTimeshift(private val context: Context) {
                 // playback stopping at that point.
                 val resuming = !reconnect && totalBytes > 0
                 if (attempt > 0) {
-                    if (!resuming) segmenter.reconnected()
+                    if (!resuming && feed == null) segmenter.reconnected()
                     delay((attempt * 2_000L).coerceAtMost(8_000L))
                 }
                 attempt++
@@ -457,11 +518,14 @@ class LiveTvTimeshift(private val context: Context) {
                     // Sent from here on: even a request cut (by [stop]) or failed before the provider
                     // answered counts as a connection the provider has to see go.
                     opened = true
-                    val c = LiveHttp.open(fresh?.url ?: url, fresh?.headers ?: requestHeaders, 20_000, policy, lines)
+                    val c = if (feed == null) LiveHttp.open(fresh?.url ?: url, fresh?.headers ?: requestHeaders, 20_000, policy, lines)
+                    else LiveHttp.openObserved(fresh?.url ?: url, fresh?.headers ?: requestHeaders, 20_000, policy, feed::opening, lines)
+                    var acceptedPlayback = false
                     // Let go of it as soon as it's done with (a dropped or finished connection
                     // included), and [stop] closes it at once meanwhile.
                     try {
                         val code = c.responseCode
+                        acceptedPlayback = code in 200..299
                         if (!reconnect && !firstPieceReported) {
                             answeredAt = System.currentTimeMillis()
                             ifCurrent(dir) { answeredAtMs = answeredAt }
@@ -547,6 +611,8 @@ class LiveTvTimeshift(private val context: Context) {
                                         val m = n - off
                                         bytes += m
                                         totalBytes += m
+                                        // Shared live tune: to the player, the history is saved from there.
+                                        if (feed != null) { feed.bytes.append(buf, n); continue }
                                         segmenter.write(buf, off, m)
                                         tail.add(buf, off, m)
                                         segmenter.takeRejoinNote()?.let { report.add("$label: $it") }
@@ -616,14 +682,19 @@ class LiveTvTimeshift(private val context: Context) {
                         }
                     } finally {
                         lines.remove(c)
-                        runCatching { c.disconnect() }
+                        try { runCatching { c.disconnect() } } finally { feed?.released(c, acceptedPlayback) }
                     }
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     writer.ensureActive()
-                    if (refreshStream != null) "Stalker stream unavailable" else e.message ?: e.javaClass.simpleName
+                    when {
+                        refreshStream != null -> "Stalker stream unavailable"
+                        feed != null -> e.javaClass.simpleName
+                        else -> e.message ?: e.javaClass.simpleName
+                    }
                 }
+                feed?.bytes?.disconnected()
                 if (!alive(dir)) break
                 if (!reconnect) {
                     if (knownLength > 0 && totalBytes >= knownLength) complete = true
@@ -685,19 +756,69 @@ class LiveTvTimeshift(private val context: Context) {
                 if (bytes > 0) attempt = 1
             }
         } finally {
+            try {
+                val settleMs = feed?.remainingSettleMs() ?: 0L
+                if (settleMs > 0) kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { delay(settleMs) }
+            } finally {
+                if (ownsProvider) fastProvider.unlock()
+                feed?.providerReleased?.complete(Unit)
+            }
             // Its connection is closed by now (the next request waits for this, see ProviderLine).
             if (opened) ProviderLine.closed()
-            report.add("$label finished after ${(System.currentTimeMillis() - began) / 1000}s (${segmenter.totalSec.toInt()}s recorded)")
             // Stopped or replaced: its unfinished piece isn't published, nor its playlist ended.
             val complete = writer.isActive && ownsWriter(writer, dir)
-            runCatching { if (complete) segmenter.finish(ended = true) else segmenter.discard() }
+            if (feed != null) {
+                if (complete) feed.bytes.finish() else feed.bytes.stop()
+                archive?.join()
+            } else runCatching { if (complete) segmenter.finish(ended = true) else segmenter.discard() }
+            report.add("$label finished after ${(System.currentTimeMillis() - began) / 1000}s (${segmenter.totalSec.toInt()}s recorded)")
             synchronized(this) {
                 if (job === writer && session?.dir == dir) {
-                    if (complete) savedMs = (segmenter.totalSec * 1000).toLong()
+                    if (complete && historyAvailable) savedMs = (segmenter.totalSec * 1000).toLong()
                     catchingUp = false
                     recording = false
                 }
             }
+        }
+    }
+
+    private fun publishProgress(writer: Job, dir: File, segmenter: TsSegmenter) = withWriter(writer, dir) {
+        trimmedMs = (segmenter.trimmedSec * 1000).toLong()
+        savedMs = (segmenter.totalSec * 1000).toLong()
+    }
+
+    /** A shared live tune's history: the feed's bytes saved as pieces, behind what the player reads. */
+    private fun saveLiveHistory(writer: Job, dir: File, feed: LiveTsFeed, segmenter: TsSegmenter, minutes: Int?) {
+        val buf = ByteArray(64 * 1024)
+        var position = 0L
+        var lastBoundary = -1L
+        try {
+            if ((!dir.mkdirs() && !dir.isDirectory) || dir.usableSpace <= ((minutes ?: 0) * 35L + 300L) * 1024 * 1024) {
+                throw java.io.IOException("Rewind storage unavailable")
+            }
+            while (true) {
+                val n = feed.bytes.readHistory(position, buf, lastBoundary)
+                checkWriter(writer, dir)
+                when (n) {
+                    -1 -> { segmenter.finish(); publishProgress(writer, dir, segmenter); return }
+                    LiveTsBuffer.DISCONTINUITY -> { segmenter.reconnected(); lastBoundary = position }
+                    else -> { segmenter.write(buf, 0, n); position += n }
+                }
+                publishProgress(writer, dir, segmenter)
+            }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            synchronized(this) {
+                if (writer.isActive && job === writer && session?.dir == dir) {
+                    historyAvailable = false
+                    savedMs = 0L
+                    com.nuvio.tv.livetv.model.LiveTvLoadReport.add("Pause buffer: storage could not keep up or save history; live connection continues")
+                }
+            }
+        } finally {
+            feed.bytes.releaseHistory()
+            runCatching { segmenter.discard() }
         }
     }
 

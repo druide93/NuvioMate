@@ -110,6 +110,8 @@ fun GridHomeContent(
     showContinueWatchingManualPlayOption: Boolean = false,
     onNavigateToCatalogSeeAll: (String, String, String) -> Unit,
     onNavigateToFolderDetail: (String, String) -> Unit = { _, _ -> },
+    /** Holding OK on a collection folder (null = nothing happens, as on Home). */
+    onFolderLongPress: ((String, String) -> Unit)? = null,
     onRemoveContinueWatching: (String, Int?, Int?, Boolean) -> Unit,
     onMarkContinueWatchingWatched: (ContinueWatchingItem) -> Unit = {},
     isCatalogItemWatched: (MetaPreview) -> Boolean = { false },
@@ -881,6 +883,9 @@ fun GridHomeContent(
                                 {
                                     onNavigateToFolderDetail(gridItem.collectionId, gridItem.folder.id)
                                 }
+                            },
+                            onLongClick = onFolderLongPress?.let { longPress ->
+                                remember(gridItem.collectionId, gridItem.folder.id, longPress) { { longPress(gridItem.collectionId, gridItem.folder.id) } }
                             }
                         )
                     }
@@ -1079,7 +1084,8 @@ private fun GridCollectionFolderCard(
     onClick: () -> Unit,
     focusRequester: FocusRequester? = null,
     onFocused: () -> Unit = {},
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null
 ) {
     val cardShape = RoundedCornerShape(posterCardStyle.cornerRadius)
     val cardDepthStyle = LocalCardDepthStyle.current
@@ -1100,6 +1106,7 @@ private fun GridCollectionFolderCard(
     }
     Card(
         onClick = onClick,
+        onLongClick = onLongClick,
         modifier = modifier
             .fillMaxWidth()
             .aspectRatio(folderAspectRatio)
@@ -1140,6 +1147,8 @@ private fun GridCollectionFolderCard(
                     contentScale = ContentScale.FillBounds,
                     onSuccess = { loadedCover.value = it.result.image }
                 )
+            } else if (folder.textCardTint != null) {
+                com.nuvio.tv.ui.components.TextFolderCardFace(title = folder.title, tint = folder.textCardTint, locked = folder.textCardLocked)
             } else if (!folder.coverEmoji.isNullOrBlank()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(text = folder.coverEmoji, fontSize = 36.sp)

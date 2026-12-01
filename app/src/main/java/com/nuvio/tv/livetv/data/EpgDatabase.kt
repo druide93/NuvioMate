@@ -30,7 +30,7 @@ import kotlinx.coroutines.flow.asStateFlow
  */
 @Singleton
 class EpgDatabase @Inject constructor(@ApplicationContext context: Context) :
-    SQLiteOpenHelper(context, "livetv_guide2.db", null, 2) {
+    SQLiteOpenHelper(context, "livetv_guide2.db", null, 4) {
 
     /**
      * Goes up whenever listings are written or removed: things worked out from the guide (Sports'
@@ -58,7 +58,8 @@ class EpgDatabase @Inject constructor(@ApplicationContext context: Context) :
         db.execSQL(
             """CREATE TABLE listings (
                 gid INTEGER NOT NULL, start INTEGER NOT NULL, stop INTEGER NOT NULL, title TEXT NOT NULL,
-                descr TEXT, cat TEXT, ep TEXT, icon TEXT, year INTEGER, people TEXT, provider_id TEXT, provider_source TEXT)"""
+                descr TEXT, cat TEXT, ep TEXT, icon TEXT, year INTEGER, people TEXT, provider_id TEXT, provider_source TEXT,
+                english_title TEXT, only_non_english INTEGER NOT NULL DEFAULT 0)"""
         )
         // The only index: a guide channel's listings in time order. Listings arrive a guide
         // channel at a time, so it grows in step with the table (cheap to keep up to date).
@@ -85,6 +86,15 @@ class EpgDatabase @Inject constructor(@ApplicationContext context: Context) :
         if (oldVersion < 2) {
             db.execSQL("ALTER TABLE listings ADD COLUMN provider_id TEXT")
             db.execSQL("ALTER TABLE listings ADD COLUMN provider_source TEXT")
+        }
+        if (oldVersion < 3) {
+            db.execSQL("ALTER TABLE listings ADD COLUMN english_title TEXT")
+            db.execSQL("ALTER TABLE listings ADD COLUMN only_non_english INTEGER NOT NULL DEFAULT 0")
+        }
+        if (oldVersion < 4) {
+            // The previous parser could store a localized sports heading as the English alternative.
+            // Keep the guide live while each retained XMLTV file is read again for its other titles.
+            db.execSQL("UPDATE guide_src SET stamp = ''")
         }
     }
 
@@ -147,6 +157,10 @@ class EpgDatabase @Inject constructor(@ApplicationContext context: Context) :
         readableDatabase.rawQuery("SELECT v FROM meta WHERE k = 'fingerprint'", null).use { c ->
             if (c.moveToFirst()) c.getString(0) else null
         }
+
+    fun hasPendingTitleMigration(): Boolean = readableDatabase.rawQuery(
+        "SELECT 1 FROM guide_src WHERE stamp = '' LIMIT 1", null
+    ).use { it.moveToFirst() }
 
     // ------------------------------------------------------------ reading
 
@@ -361,6 +375,47 @@ class EpgDatabase @Inject constructor(@ApplicationContext context: Context) :
         error("Unreachable")
     }
 
+    /**
+     * Every airing of a show whose title contains [query] between [fromMs] and [toMs], on
+     * [channels], soonest first (at most [limit]): (channel key, show). A guide channel several
+     * playlist channels share is listed once, under the first of them in [channels].
+     */
+    fun titleAirings(
+        fromMs: Long,
+        toMs: Long,
+        query: String,
+        channels: List<String>,
+        limit: Int,
+        checkpoint: (() -> Unit)? = null
+    ): List<Pair<String, EpgProgram>> {
+        val order = HashMap<String, Int>(channels.size * 2)
+        channels.forEachIndexed { i, k -> order.putIfAbsent(k, i) }
+        val out = ArrayList<Pair<String, EpgProgram>>()
+        val identities = ProgrammeIdentityPool()
+        // LIKE narrows it down inside SQLite (letters A-Z without case); contains() decides.
+        val like = "%" + query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        for (group in groups(links(channels))) {
+            val from = fromMs - group.shiftMs
+            for (part in group.byGid.keys.chunked(GID_CHUNK)) {
+                checkpoint?.invoke()
+                readableDatabase.rawQuery(
+                    "SELECT $LIGHT_COLUMNS FROM listings WHERE gid IN (${part.joinToString(",")}) AND start < ? AND stop > ? AND title LIKE ? ESCAPE '\\'",
+                    arrayOf((toMs - group.shiftMs).toString(), from.toString(), like)
+                ).use { c ->
+                    var read = 0
+                    while (c.moveToNext()) {
+                        if (read++ % 256 == 0) checkpoint?.invoke()
+                        if (!c.getString(3).contains(query, ignoreCase = true)) continue
+                        val key = group.byGid[c.getLong(0)]?.minByOrNull { order[it] ?: Int.MAX_VALUE } ?: continue
+                        out += key to lightProgram(c, group.shiftMs, identities)
+                    }
+                }
+            }
+        }
+        out.sortWith(compareBy<Pair<String, EpgProgram>> { it.second.startMs }.thenBy { order[it.first] ?: Int.MAX_VALUE })
+        return if (out.size > limit) out.subList(0, limit).toList() else out
+    }
+
     private fun lightProgram(c: Cursor, shift: Long, identities: ProgrammeIdentityPool) = EpgProgram(
         startMs = c.getLong(1) + shift,
         stopMs = c.getLong(2) + shift,
@@ -368,8 +423,13 @@ class EpgDatabase @Inject constructor(@ApplicationContext context: Context) :
         episode = if (c.isNull(4)) null else XmltvParser.cleanEpisode(c.getString(4)),
         icon = if (c.isNull(5)) null else c.getString(5),
         providerProgramId = if (c.isNull(6)) null else c.getString(6),
-        providerSourceIdentity = if (c.isNull(7)) null else identities.share(c.getString(7))
+        providerSourceIdentity = if (c.isNull(7)) null else identities.share(c.getString(7)),
+        englishTitle = c.englishTitle(8),
+        onlyNonEnglishTitles = c.getInt(9) != 0
     )
+
+    // The empty string reuses the primary title (column 3) when it was explicitly tagged English.
+    private fun Cursor.englishTitle(index: Int): String? = getString(index)?.ifEmpty { getString(3) }
 
     private fun rangeOnce(
         fromMs: Long,
@@ -382,7 +442,7 @@ class EpgDatabase @Inject constructor(@ApplicationContext context: Context) :
         checkpoint?.invoke()
         val out = HashMap<String, List<EpgProgram>>()
         val providerIdentities = ProgrammeIdentityPool()
-        val columns = if (light) LIGHT_COLUMNS else "gid, start, stop, title, descr, cat, ep, icon, year, people, provider_id, provider_source"
+        val columns = if (light) LIGHT_COLUMNS else FULL_COLUMNS
         val wanted = when {
             onlyChannel != null -> groups(links(listOf(onlyChannel)))
             channels != null -> groups(links(channels))
@@ -413,7 +473,9 @@ class EpgDatabase @Inject constructor(@ApplicationContext context: Context) :
                             year = if (c.isNull(8)) null else c.getInt(8),
                             people = if (c.isNull(9)) emptyList() else c.getString(9).split('\u001F'),
                             providerProgramId = if (c.isNull(10)) null else c.getString(10),
-                            providerSourceIdentity = if (c.isNull(11)) null else providerIdentities.share(c.getString(11))
+                            providerSourceIdentity = if (c.isNull(11)) null else providerIdentities.share(c.getString(11)),
+                            englishTitle = c.englishTitle(12),
+                            onlyNonEnglishTitles = c.getInt(13) != 0
                         )
                         lists.getOrPut(c.getLong(0)) { ArrayList() } += p
                     }
@@ -467,6 +529,33 @@ class EpgDatabase @Inject constructor(@ApplicationContext context: Context) :
                         val descr = if (c.isNull(4)) null else c.getString(4)
                         val cat = if (c.isNull(5)) null else c.getString(5)
                         onRow(chans, start, stop, title, descr, cat)
+                    }
+                }
+            }
+        }
+    }
+
+    /** Stream provider titles and a show-details flag, without retrieving descriptions. */
+    internal fun scanCoverage(
+        fromMs: Long,
+        toMs: Long,
+        checkpoint: () -> Unit,
+        onRow: (channels: List<String>, title: String, hasShowDetails: Boolean) -> Unit
+    ) {
+        for (group in allGroups()) {
+            val shift = group.shiftMs
+            val args = arrayOf((toMs - shift).toString(), (fromMs - shift).toString())
+            group.byGid.keys.chunked(GID_CHUNK).forEach { part ->
+                checkpoint()
+                val sql = """SELECT gid, title,
+                    (COALESCE(TRIM(descr), '') COLLATE NOCASE NOT IN ('', TRIM(title)) OR COALESCE(TRIM(ep), '') <> '')
+                    FROM listings WHERE gid IN (${part.joinToString(",")})
+                    AND start < ? AND stop > ? AND stop > start"""
+                readableDatabase.rawQuery(sql, args).use { c ->
+                    while (c.moveToNext()) {
+                        if (c.position % 128 == 0) checkpoint()
+                        val keys = group.byGid[c.getLong(0)] ?: continue
+                        onRow(keys, c.getString(1), c.getInt(2) != 0)
                     }
                 }
             }
@@ -632,8 +721,7 @@ class EpgDatabase @Inject constructor(@ApplicationContext context: Context) :
         private fun statement(size: Int): android.database.sqlite.SQLiteStatement {
             check(open) { "Source writer is closed" }
             fun compile() = db.compileStatement(
-                "INSERT INTO listings (gid, start, stop, title, descr, cat, ep, icon, year, people, provider_id, provider_source) VALUES " +
-                    List(size) { "(?,?,?,?,?,?,?,?,?,?,?,?)" }.joinToString(",")
+                "INSERT INTO listings ($FULL_COLUMNS) VALUES " + List(size) { LISTING_VALUES }.joinToString(",")
             )
             if (size == SOURCE_INSERT_ROWS) return fullStatement ?: compile().also { fullStatement = it }
             if (tailSize != size) {
@@ -678,24 +766,26 @@ class EpgDatabase @Inject constructor(@ApplicationContext context: Context) :
             else if (!storedIds.add(xid)) repeated += xid
             placeholderTest = isPlaceholder
             val t0 = System.nanoTime()
-            var first = 0
-            while (first < programs.size) {
-                val count = minOf(SOURCE_INSERT_ROWS, programs.size - first)
-                if (keepRows) {
+            // Counted as the file gives them (picking between guides goes by these), empty
+            // entries included; but those aren't stored: the guide shows a gap the same way.
+            for (p in programs) {
+                m[0]++
+                if (p.stopMs > m[1]) m[1] = p.stopMs
+                if (isPlaceholder(p.title)) m[2]++
+            }
+            if (keepRows) {
+                val stored = if (programs.any { isEmptyListing(it) }) programs.filterNot { isEmptyListing(it) } else programs
+                var first = 0
+                while (first < stored.size) {
+                    val count = minOf(SOURCE_INSERT_ROWS, stored.size - first)
                     val stmt = statement(count)
                     stmt.clearBindings()
-                    for (i in 0 until count) bindListingValues(stmt, i * LISTING_COLUMNS, gid, programs[first + i], 0L)
+                    for (i in 0 until count) bindListingValues(stmt, i * LISTING_COLUMNS, gid, stored[first + i], 0L)
                     stmt.executeInsert()
                     // No references to the last batch's text need to survive until finish.
                     stmt.clearBindings()
+                    first += count
                 }
-                for (i in first until first + count) {
-                    val p = programs[i]
-                    m[0]++
-                    if (p.stopMs > m[1]) m[1] = p.stopMs
-                    if (isPlaceholder(p.title)) m[2]++
-                }
-                first += count
             }
             if (!keepRows) return
             rows += programs.size
@@ -821,7 +911,7 @@ class EpgDatabase @Inject constructor(@ApplicationContext context: Context) :
             // it went through every stored listing for each channel (a minute on a big guide).
             val read = ArrayList<Pair<Long, EpgProgram>>()
             db.rawQuery(
-                "SELECT start, stop, title, descr, cat, ep, icon, year, people, provider_id, provider_source, rowid FROM listings WHERE gid = ?",
+                "SELECT start, stop, title, descr, cat, ep, icon, year, people, provider_id, provider_source, rowid, english_title, only_non_english FROM listings WHERE gid = ?",
                 arrayOf(gid.toString())
             ).use { c ->
                 while (c.moveToNext()) read += c.getLong(11) to EpgProgram(
@@ -835,7 +925,9 @@ class EpgDatabase @Inject constructor(@ApplicationContext context: Context) :
                     year = if (c.isNull(7)) null else c.getInt(7),
                     people = if (c.isNull(8)) emptyList() else c.getString(8).split('\u001F'),
                     providerProgramId = if (c.isNull(9)) null else c.getString(9),
-                    providerSourceIdentity = if (c.isNull(10)) null else c.getString(10)
+                    providerSourceIdentity = if (c.isNull(10)) null else c.getString(10),
+                    englishTitle = c.getString(12)?.ifEmpty { c.getString(2) },
+                    onlyNonEnglishTitles = c.getInt(13) != 0
                 )
             }
             read.sortBy { it.first }
@@ -1191,13 +1283,15 @@ class EpgDatabase @Inject constructor(@ApplicationContext context: Context) :
         // Emptied before: whatever a cleanup hadn't got to yet goes, so nothing is stored twice.
         db.delete("listings", "gid = ?", arrayOf(id.toString()))
         val stmt = db.compileStatement(
-            "INSERT INTO listings (gid, start, stop, title, descr, cat, ep, icon, year, people, provider_id, provider_source) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)"
+            "INSERT INTO listings ($FULL_COLUMNS) VALUES $LISTING_VALUES"
         )
         var lastStop = 0L
         var placeholders = 0L
         programs.forEach { p ->
-            bindListing(stmt, id, p, 0L)
-            stmt.executeInsert()
+            if (!isEmptyListing(p)) {
+                bindListing(stmt, id, p, 0L)
+                stmt.executeInsert()
+            }
             if (p.stopMs > lastStop) lastStop = p.stopMs
             if (isPlaceholder(p.title)) placeholders++
         }
@@ -1288,7 +1382,10 @@ class EpgDatabase @Inject constructor(@ApplicationContext context: Context) :
         if (programs.isNotEmpty()) putChannelRange(ch, 0L, 0L, programs, replace = false)
     }
 
-    fun putChannelRange(ch: String, fromMs: Long, toMs: Long, programs: List<EpgProgram>, replace: Boolean = true) {
+    fun putChannelRange(ch: String, fromMs: Long, toMs: Long, all: List<EpgProgram>, replace: Boolean = true) {
+        // An empty entry from a catch-up list mustn't take a real show's place either.
+        val programs = all.filterNot { isEmptyListing(it) }
+        if (programs.isEmpty()) return
         changes++
         try {
             val db = writableDatabase
@@ -1323,7 +1420,7 @@ class EpgDatabase @Inject constructor(@ApplicationContext context: Context) :
                     }
                 }
                 val stmt = db.compileStatement(
-                    "INSERT INTO listings (gid, start, stop, title, descr, cat, ep, icon, year, people, provider_id, provider_source) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)"
+                    "INSERT INTO listings ($FULL_COLUMNS) VALUES $LISTING_VALUES"
                 )
                 programs.forEach { p ->
                     bindListing(stmt, id, p, sh)
@@ -1491,6 +1588,8 @@ class EpgDatabase @Inject constructor(@ApplicationContext context: Context) :
         if (p.people.isEmpty()) stmt.bindNull(offset + 10) else stmt.bindString(offset + 10, p.people.joinToString("\u001F"))
         p.providerProgramId?.let { stmt.bindString(offset + 11, it) } ?: stmt.bindNull(offset + 11)
         p.providerSourceIdentity?.let { stmt.bindString(offset + 12, it) } ?: stmt.bindNull(offset + 12)
+        p.englishTitle?.let { stmt.bindString(offset + 13, if (it == p.title) "" else it) } ?: stmt.bindNull(offset + 13)
+        stmt.bindLong(offset + 14, if (p.onlyNonEnglishTitles) 1L else 0L)
     }
 
     // ------------------------------------------------------------ sports shows
@@ -1678,6 +1777,20 @@ class EpgDatabase @Inject constructor(@ApplicationContext context: Context) :
     }
 
     companion object {
+        /**
+         * Entries that only say there's nothing listed ("No information", "No Program Guide
+         * Available"…, with no description): not stored, since the guide shows a gap the same
+         * way. Narrower than the placeholders guide picking counts ("To be announced", "Paid
+         * programming" are still stored).
+         */
+        private val EMPTY_TITLES = Regex(
+            """(no information|no info|no program information|no programme information|no data|no epg|""" +
+                """not available|information not available|no program guide available|no programme guide available)\.?"""
+        )
+
+        fun isEmptyListing(p: EpgProgram): Boolean =
+            p.description.isNullOrBlank() && p.title.length < 40 && EMPTY_TITLES.matches(p.title.trim().lowercase())
+
         /** Published sports index includes measured capacity metadata; legacy tables rebuild lazily. */
         internal const val SPORTS_ROWS_FORMAT = 1
         /** A guide channel made for one playlist channel's own listings (Xtream archive, no guide file). */
@@ -1698,14 +1811,16 @@ class EpgDatabase @Inject constructor(@ApplicationContext context: Context) :
 /** Longest single listing assumed when reading a time window (longer ones are very rare). */
 private const val HOUR_MS = 60L * 60 * 1000
 private const val MAX_SHOW_MS = 6 * HOUR_MS
-private const val LIGHT_COLUMNS = "gid, start, stop, title, ep, icon, provider_id, provider_source"
+private const val LIGHT_COLUMNS = "gid, start, stop, title, ep, icon, provider_id, provider_source, english_title, only_non_english"
+private const val FULL_COLUMNS = "gid, start, stop, title, descr, cat, ep, icon, year, people, provider_id, provider_source, english_title, only_non_english"
 
 /** Sports shows written to their table at a time (see [EpgDatabase.SportsRowsWriter]). */
 private const val BATCH = 2_000
 
-private const val LISTING_COLUMNS = 12
-/** 960 bound values stay below the 999-variable limit on older Android SQLite builds. */
-private const val SOURCE_INSERT_ROWS = 80
+private const val LISTING_COLUMNS = 14
+private const val LISTING_VALUES = "(?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+/** Keep each batch below the 999-variable limit on older Android SQLite builds. */
+private const val SOURCE_INSERT_ROWS = 999 / LISTING_COLUMNS
 
 /** Guide channels asked for in one query. */
 private const val GID_CHUNK = 400
