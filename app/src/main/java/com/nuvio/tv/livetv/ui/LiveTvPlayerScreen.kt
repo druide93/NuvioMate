@@ -942,7 +942,7 @@ fun LiveTvPlayerScreen(
                 val shifting = shiftStartedAt != null || ownTimeline
                 val behind = shifting && viewModel.playback.shiftCanSeek() && viewModel.playback.shiftIsBehind()
                 RemoteHostDefaults.live(settings, replaying = playback.catchupTitle != null,
-                    leftSeeks = shifting && viewModel.playback.shiftCanSeek() && (bannerVisible || behind),
+                    leftSeeks = behind,
                     rightSeeks = behind, recentChannelsAvailable = recentChannelsAvailable())
             }
         }

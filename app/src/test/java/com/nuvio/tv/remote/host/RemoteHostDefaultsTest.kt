@@ -20,39 +20,42 @@ class RemoteHostDefaultsTest {
     private fun List<RemoteDefaultBinding>.action(code: Int, press: RemotePress = RemotePress.ONCE): RemoteAction? =
         firstOrNull { it.button.canonical() == RemoteButton(code).canonical() && it.press == press }?.action
 
+    // NuvioMate: the TiviMate-style keys of LiveTvPlayerScreen (◀ / ▶ change channel, ▲ info, ▼ controls).
     @Test fun `live arrows describe surfing without claiming the channel already changed`() {
         val direct = RemoteHostDefaults.live(LiveTvSettings())
         val browsing = RemoteHostDefaults.live(LiveTvSettings(channelSurf = true))
-        assertEquals(RemoteAction.NEXT_CHANNEL, direct.action(KeyEvent.KEYCODE_DPAD_UP))
-        assertEquals(RemoteAction.BROWSE_NEXT_CHANNEL, browsing.action(KeyEvent.KEYCODE_DPAD_UP))
+        assertEquals(RemoteAction.NEXT_CHANNEL, direct.action(KeyEvent.KEYCODE_DPAD_RIGHT))
+        assertEquals(RemoteAction.NEXT_CHANNEL, direct.action(KeyEvent.KEYCODE_CHANNEL_UP))
+        assertEquals(RemoteAction.BROWSE_NEXT_CHANNEL, browsing.action(KeyEvent.KEYCODE_DPAD_RIGHT))
         assertEquals(RemoteAction.BROWSE_PREVIOUS_CHANNEL, browsing.action(KeyEvent.KEYCODE_CHANNEL_DOWN))
     }
 
     @Test fun `reversed arrows describe their actual direction in both watching modes`() {
         val direct = RemoteHostDefaults.live(LiveTvSettings(reverseZap = true))
         val browsing = RemoteHostDefaults.live(LiveTvSettings(reverseZap = true, channelSurf = true))
-        assertEquals(RemoteAction.PREVIOUS_CHANNEL, direct.action(KeyEvent.KEYCODE_DPAD_UP))
+        assertEquals(RemoteAction.PREVIOUS_CHANNEL, direct.action(KeyEvent.KEYCODE_DPAD_RIGHT))
         assertEquals(RemoteAction.NEXT_CHANNEL, direct.action(KeyEvent.KEYCODE_CHANNEL_DOWN))
-        assertEquals(RemoteAction.BROWSE_PREVIOUS_CHANNEL, browsing.action(KeyEvent.KEYCODE_DPAD_UP))
-        assertEquals(RemoteAction.BROWSE_NEXT_CHANNEL, browsing.action(KeyEvent.KEYCODE_DPAD_DOWN))
+        assertEquals(RemoteAction.BROWSE_PREVIOUS_CHANNEL, browsing.action(KeyEvent.KEYCODE_DPAD_RIGHT))
+        assertEquals(RemoteAction.BROWSE_NEXT_CHANNEL, browsing.action(KeyEvent.KEYCODE_DPAD_LEFT))
     }
 
-    @Test fun `left explanation follows overlay preference and temporary seek availability`() {
+    @Test fun `left hold follows overlay preference and left seeks only behind live`() {
         val list = RemoteHostDefaults.live(LiveTvSettings(overlayMode = true))
         val guide = RemoteHostDefaults.live(LiveTvSettings(overlayMode = false))
         val rewind = RemoteHostDefaults.live(LiveTvSettings(), leftSeeks = true)
-        assertEquals(RemoteAction.CHANNEL_BROWSER, list.action(KeyEvent.KEYCODE_DPAD_LEFT))
-        assertEquals(RemoteAction.OPEN_GUIDE, guide.action(KeyEvent.KEYCODE_DPAD_LEFT))
+        assertEquals(RemoteAction.CHANNEL_BROWSER, list.action(KeyEvent.KEYCODE_DPAD_LEFT, RemotePress.HOLD))
+        assertEquals(RemoteAction.OPEN_GUIDE, guide.action(KeyEvent.KEYCODE_DPAD_LEFT, RemotePress.HOLD))
+        assertEquals(RemoteAction.PREVIOUS_CHANNEL, guide.action(KeyEvent.KEYCODE_DPAD_LEFT))
         assertEquals(RemoteAction.SEEK_BACK, rewind.action(KeyEvent.KEYCODE_DPAD_LEFT))
-        assertEquals(RemoteAction.SHOW_INFO, rewind.action(KeyEvent.KEYCODE_DPAD_RIGHT))
+        assertEquals(RemoteAction.NEXT_CHANNEL, rewind.action(KeyEvent.KEYCODE_DPAD_RIGHT))
     }
 
     @Test fun `right hold keeps previous-channel meaning unless replay is being sought`() {
         val live = RemoteHostDefaults.live(LiveTvSettings())
         val replay = RemoteHostDefaults.live(LiveTvSettings(), replaying = true)
-        assertEquals(RemoteAction.SHOW_INFO, live.action(KeyEvent.KEYCODE_DPAD_RIGHT))
+        assertEquals(RemoteAction.NEXT_CHANNEL, live.action(KeyEvent.KEYCODE_DPAD_RIGHT))
         assertEquals(RemoteAction.LAST_CHANNEL, live.action(KeyEvent.KEYCODE_DPAD_RIGHT, RemotePress.HOLD))
-        assertEquals(600L, live.first { it.button.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && it.press == RemotePress.HOLD }.holdMillis)
+        assertEquals(550L, live.first { it.button.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && it.press == RemotePress.HOLD }.holdMillis)
         assertEquals(RemoteAction.SEEK_FORWARD, replay.action(KeyEvent.KEYCODE_DPAD_RIGHT))
         assertEquals(RemoteAction.SEEK_FORWARD, replay.action(KeyEvent.KEYCODE_DPAD_RIGHT, RemotePress.HOLD))
         assertEquals(true, replay.first { it.button.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && it.press == RemotePress.HOLD }.repeatable)
@@ -75,7 +78,9 @@ class RemoteHostDefaultsTest {
     @Test fun `compact info full controls and options are separate real live actions`() {
         val live = RemoteHostDefaults.live(LiveTvSettings())
         assertEquals(RemoteAction.SHOW_INFO, live.action(KeyEvent.KEYCODE_INFO))
-        assertEquals(RemoteAction.SHOW_CONTROLS, live.action(KeyEvent.KEYCODE_DPAD_CENTER))
+        assertEquals(RemoteAction.SHOW_INFO, live.action(KeyEvent.KEYCODE_DPAD_CENTER))
+        assertEquals(RemoteAction.SHOW_INFO, live.action(KeyEvent.KEYCODE_DPAD_UP))
+        assertEquals(RemoteAction.SHOW_CONTROLS, live.action(KeyEvent.KEYCODE_DPAD_DOWN))
         assertEquals(RemoteAction.OPTIONS, live.action(KeyEvent.KEYCODE_DPAD_CENTER, RemotePress.HOLD))
         assertEquals(550L, live.first { it.button.keyCode == KeyEvent.KEYCODE_DPAD_CENTER && it.press == RemotePress.HOLD }.holdMillis)
         assertNull(live.action(KeyEvent.KEYCODE_GUIDE))
@@ -88,11 +93,11 @@ class RemoteHostDefaultsTest {
         assertEquals(RemoteAction.OPTIONS, live.action(KeyEvent.KEYCODE_DPAD_CENTER, RemotePress.HOLD))
         assertEquals(RemoteAction.OPEN_RECENT_CHANNELS,
             RemoteHostDefaults.live(settings, leftSeeks = true).action(KeyEvent.KEYCODE_DPAD_CENTER))
-        assertEquals(RemoteAction.SHOW_CONTROLS,
+        assertEquals(RemoteAction.SHOW_INFO,
             RemoteHostDefaults.live(settings, rightSeeks = true).action(KeyEvent.KEYCODE_DPAD_CENTER))
-        assertEquals(RemoteAction.SHOW_CONTROLS,
+        assertEquals(RemoteAction.SHOW_INFO,
             RemoteHostDefaults.live(settings, replaying = true).action(KeyEvent.KEYCODE_DPAD_CENTER))
-        assertEquals(RemoteAction.SHOW_CONTROLS,
+        assertEquals(RemoteAction.SHOW_INFO,
             RemoteHostDefaults.live(settings, recentChannelsAvailable = false).action(KeyEvent.KEYCODE_DPAD_CENTER))
     }
 

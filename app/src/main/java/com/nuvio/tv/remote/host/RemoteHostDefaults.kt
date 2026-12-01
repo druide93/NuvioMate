@@ -20,7 +20,7 @@ object RemoteHostDefaults {
         }
 
     fun liveOkAction(settings: LiveTvSettings, recentChannelsAvailable: Boolean): RemoteAction =
-        if (settings.simpleLiveTv && recentChannelsAvailable) RemoteAction.OPEN_RECENT_CHANNELS else RemoteAction.SHOW_CONTROLS
+        if (settings.simpleLiveTv && recentChannelsAvailable) RemoteAction.OPEN_RECENT_CHANNELS else RemoteAction.SHOW_INFO
 
     fun canRemapLiveButton(button: RemoteButton, browsing: Boolean): Boolean =
         !browsing || button.canonical().keyCode != KeyEvent.KEYCODE_DPAD_CENTER
@@ -51,22 +51,27 @@ object RemoteHostDefaults {
         }
         val next = if (settings.channelSurf) RemoteAction.BROWSE_NEXT_CHANNEL else RemoteAction.NEXT_CHANNEL
         val previous = if (settings.channelSurf) RemoteAction.BROWSE_PREVIOUS_CHANNEL else RemoteAction.PREVIOUS_CHANNEL
-        listOf(KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_CHANNEL_UP).forEach {
-            set(it, if (settings.reverseZap) previous else next)
-        }
-        listOf(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN).forEach {
-            set(it, if (settings.reverseZap) next else previous)
-        }
-        set(KeyEvent.KEYCODE_DPAD_CENTER, liveOkAction(settings, recentChannelsAvailable))
+        // NuvioMate (TiviMate style, see LiveTvPlayerScreen): ◀ / ▶ and CH− / CH+ change channel,
+        // ▲ the info bar, ▼ the playback controls, OK the channel menu (held: the options);
+        // ◀ held: overlay mode or the groups, ▶ held: the channel watched before.
+        set(KeyEvent.KEYCODE_CHANNEL_UP, if (settings.reverseZap) previous else next)
+        set(KeyEvent.KEYCODE_CHANNEL_DOWN, if (settings.reverseZap) next else previous)
+        set(KeyEvent.KEYCODE_DPAD_UP, RemoteAction.SHOW_INFO)
+        set(KeyEvent.KEYCODE_DPAD_DOWN, RemoteAction.SHOW_CONTROLS)
+        set(KeyEvent.KEYCODE_DPAD_CENTER, if (settings.simpleLiveTv && recentChannelsAvailable) RemoteAction.OPEN_RECENT_CHANNELS else RemoteAction.SHOW_INFO)
+        set(KeyEvent.KEYCODE_DPAD_CENTER, RemoteAction.OPTIONS, RemotePress.HOLD, holdMillis = 550L)
+        val leftSeek = replaying || leftSeeks
+        val rightSeek = replaying || rightSeeks
+        set(KeyEvent.KEYCODE_DPAD_LEFT, if (leftSeek) RemoteAction.SEEK_BACK else if (settings.reverseZap) next else previous)
         set(KeyEvent.KEYCODE_DPAD_LEFT, when {
-            replaying || leftSeeks -> RemoteAction.SEEK_BACK
+            leftSeek -> RemoteAction.SEEK_BACK
             settings.overlayMode -> RemoteAction.CHANNEL_BROWSER
             else -> RemoteAction.OPEN_GUIDE
-        })
-        set(KeyEvent.KEYCODE_DPAD_RIGHT, if (replaying || rightSeeks) RemoteAction.SEEK_FORWARD else RemoteAction.SHOW_INFO)
-        set(KeyEvent.KEYCODE_DPAD_RIGHT, if (replaying || rightSeeks) RemoteAction.SEEK_FORWARD else RemoteAction.LAST_CHANNEL,
-            RemotePress.HOLD, holdMillis = if (replaying || rightSeeks) 0L else 600L,
-            repeatable = replaying || rightSeeks)
+        }, RemotePress.HOLD, holdMillis = if (leftSeek) 0L else 550L, repeatable = leftSeek)
+        set(KeyEvent.KEYCODE_DPAD_RIGHT, if (rightSeek) RemoteAction.SEEK_FORWARD else if (settings.reverseZap) previous else next)
+        set(KeyEvent.KEYCODE_DPAD_RIGHT, if (rightSeek) RemoteAction.SEEK_FORWARD else RemoteAction.LAST_CHANNEL,
+            RemotePress.HOLD, holdMillis = if (rightSeek) 0L else 550L,
+            repeatable = rightSeek)
         // Guide is a useful custom action, but the original live handler does not handle that key.
         set(KeyEvent.KEYCODE_GUIDE, null)
         return defaults
